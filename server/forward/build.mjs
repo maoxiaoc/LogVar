@@ -7,6 +7,7 @@ import metadata from './metadata.js';
 import { adaptTencentMethod } from './tencent-adapter.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readableForTests = process.argv.includes('--readable-for-tests');
 const runtime = await readFile(path.join(root, 'forward/runtime.js'), 'utf8');
 const noStorage = 'export async function setLocalRedisKey() {} export async function updateLocalRedisCaches() {}';
 const stubs = {
@@ -32,6 +33,9 @@ const result = await build({
   target: 'es2020',
   platform: 'neutral',
   minifySyntax: true,
+  minifyIdentifiers: !readableForTests,
+  minifyWhitespace: !readableForTests,
+  charset: readableForTests ? 'ascii' : 'utf8',
   metafile: true,
   define: {
     'globalThis.__FORWARD_WIDGET__': 'true',
@@ -242,6 +246,10 @@ function clearDanmuCache(params) { return logvarCallback('clearDanmuCache', para
 const output = (banner + runtime + '\nfunction createLogvarRuntime() {\n' + result.outputFiles[0].text + '\nreturn LogvarForward;\n}\n' + footer).replace(/[ \t]+$/gm, '');
 const filename = `logvar-${metadata.version}.js`;
 new vm.Script(output, { filename });
-await mkdir(path.join(root, 'dist'), { recursive: true });
-await writeFile(path.join(root, 'dist', filename), output);
-console.log(`Built server/dist/${filename} (${(Buffer.byteLength(output) / 1024).toFixed(0)} KB), no runtime imports.`);
+if (readableForTests) {
+  process.stdout.write(output);
+} else {
+  await mkdir(path.join(root, 'dist'), { recursive: true });
+  await writeFile(path.join(root, 'dist', filename), output);
+  console.log(`Built server/dist/${filename} (${(Buffer.byteLength(output) / 1024).toFixed(0)} KiB), no runtime imports.`);
+}

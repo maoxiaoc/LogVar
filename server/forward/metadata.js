@@ -1,4 +1,4 @@
-const version = '1.0.18';
+const version = '1.1.0';
 
 export default {
   id: 'logvar.danmu',

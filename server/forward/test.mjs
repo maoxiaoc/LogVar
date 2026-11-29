@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 import { brotliCompressSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { verifyIqiyiRetries } from './iqiyi-retry-check.mjs';
 import { verifyTencentDownload, verifyTencentEmptyPrepared } from './tencent-download-check.mjs';
 const target = process.argv.includes('--rex') ? 'rex' : 'forward';
@@ -9,7 +11,13 @@ const { default: currentMetadata } = await import(`../${target}/metadata.js`);
 const metadata = {...currentMetadata,version:process.env.LOGVAR_TEST_VERSION || currentMetadata.version};
 
 const code = await readFile(new URL(`../dist/logvar-${metadata.version}.js`, import.meta.url), 'utf8');
-await verifyIqiyiRetries(code,target);
+// Fixture injection needs the original identifiers. Tests without injection use the release file.
+const injectionMarker = 'return __toCommonJS(widget_exports);';
+const fixtureCode = code.includes(injectionMarker) ? code : execFileSync(process.execPath, [
+  fileURLToPath(new URL('./build.mjs', import.meta.url)), '--readable-for-tests',
+], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+assert.ok(fixtureCode.includes(injectionMarker));
+await verifyIqiyiRetries(fixtureCode,target);
 await verifyTencentEmptyPrepared(code,target);
 await verifyTencentDownload(code,target);
 const rawComment = (time, text) => ({ p: `${time},1,25,16777215,0,0,user,1`, m: text });
@@ -45,7 +53,7 @@ function host(store = new Map(), respond = async () => { throw new Error('Unexpe
       },
     },
   });
-  const testCode = inject ? code.replace('return __toCommonJS(widget_exports);', inject + '\nreturn __toCommonJS(widget_exports);') : code;
+  const testCode = inject ? fixtureCode.replace(injectionMarker, inject + '\n' + injectionMarker) : code;
   new vm.Script(testCode).runInContext(context, { timeout: 10000 });
   return { context, api: context.LogvarForward, store, requests, warnings, traces };
 }
@@ -469,7 +477,7 @@ const three = { enabledSources: 'dandan,tencent,imgo', groupMinute: 0 };
 // before playback. It need not refresh or reselect to learn the true source.
 for (const sourceMode of ['most','mergeAll']) {
   const episodes = [1,2,3].map(n=>({id:10001+n,url:`iqiyi:e${n}$$$tencent:e${n}`,title:`【iqiyi&tencent】 第${n}集`}));
-  const saved={episodeNum:10004,episodeIds:episodes,animes:[{animeId:778,bangumiId:'778',animeTitle:'铁拳教育(2026)【韩剧】from iqiyi&tencent',links:episodes}]};
+  const saved={episodeNum:10004,episodeIds:episodes,animes:[{animeId:778,bangumiId:'778',animeTitle:'铁拳教育(2026)【网络放送】from iqiyi&tencent',links:episodes}]};
   const module=host(new Map([[stateKey,JSON.stringify(saved)]]),input=>{
     const parsed=new URL(input);
     assert.equal(parsed.searchParams.get('id'),'e3','Only the currently playing third episode may be prefetched');
@@ -481,7 +489,7 @@ for (const sourceMode of ['most','mergeAll']) {
   const key=JSON.stringify(['search',JSON.stringify(config),params.title,undefined,undefined,undefined]);
   module.store.set(`${metadata.id}.cache.v1`,JSON.stringify([{key,expires:Date.now()+1800000,value:{result:{animes:[{animeId:778,animeTitle:saved.animes[0].animeTitle}]},state:saved}}]));
   const found=await module.context.searchDanmu(params);
-  assert.match(found.animes[0].animeTitle,sourceMode==='most'?/from 腾讯$/:/from iqiyi&腾讯$/);
+  assert.equal(found.animes[0].animeTitle, sourceMode === 'most' ? '铁拳教育(2026) from 腾讯' : '铁拳教育(2026) from iqiyi&腾讯');
   const list=await module.context.getDetailById({...params,animeId:found.animes[0].animeId});
   assert.match(list[2].episodeTitle,sourceMode==='most'?/^【腾讯】/:/^【iqiyi&腾讯】/);
   const {episode,...withoutNumber}=params;
@@ -489,6 +497,8 @@ for (const sourceMode of ['most','mergeAll']) {
   assert.equal(inherited[2].episodeTitle,list[2].episodeTitle,'The selected work carries its current-episode preparation into later callbacks');
   assert.equal(module.requests.length,2,'Search and details share a single full-episode fetch');
   const cold=host(module.store,()=>assert.fail('Playback must use exactly the prepared output'));
+  const releaseSearch = await cold.context.searchDanmu(params);
+  assert.equal(releaseSearch.animes[0].animeTitle, found.animes[0].animeTitle, 'The release must render the same source and title from cached preparation');
   const output=await cold.context.getCommentsById({...params,commentId:list[2].episodeId});
   assert.equal(output.count,sourceMode==='most'?3:5);
   await cold.context.clearDanmuCache();
@@ -497,6 +507,27 @@ for (const sourceMode of ['most','mergeAll']) {
 
 // A failed/empty candidate must not be named as a contributor to a merge.
 assert.equal(h.api.displayModeTitle('【iqiyi&tencent】 第3集','mergeAll','tencent'),'【腾讯】 第3集');
+
+{
+  const hidden = ['网络放送', '韩剧', '日剧', '美剧', '泰剧', '国产剧', '其他', 'Renren', '2D动漫', '3DTV动画'];
+  const retained = ['电视剧', 'TV动画', 'Web动画', 'OVA', '剧场版'];
+  const params = { title: '带【韩剧】的片名', enabledSources: 'youku' };
+  const animes = [...hidden, ...retained].map((label, index) => ({
+    animeId: index + 1, animeTitle: `${params.title}(2026)【${label}】from youku`,
+  }));
+  const module = host(new Map(), () => assert.fail('Cached title formatting must not request data'));
+  const { MAX_DANMU_SOURCE, ...config } = module.api.normalizeConfig(params);
+  const key = JSON.stringify(['search', JSON.stringify(config), params.title, undefined, undefined, undefined]);
+  const state = { animes, episodeNum: 10001, episodeIds: [] };
+  module.store.set(`${metadata.id}.cache.v1`, JSON.stringify([{
+    key, expires: Date.now() + 1800000, value: { result: { animes }, state },
+  }]));
+  const result = await module.context.searchDanmu(params);
+  assert.deepEqual(Array.from(result.animes, item => item.animeTitle), [
+    ...hidden.map(() => `${params.title}(2026) from youku`),
+    ...retained.map(label => `${params.title}(2026)【${label}】from youku`),
+  ]);
+}
 
 // Most labels are per episode and reflect the same full filtered count used by
 // output. Unloaded/expired/cleared data must never show an assumed winner.

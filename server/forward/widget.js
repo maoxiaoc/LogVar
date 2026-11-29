@@ -75,13 +75,17 @@ function originalId(value, kind) {
 }
 
 async function displaySearchResult(result, params) {
+  const hiddenCategory = /\s*【(?:网络放送|韩剧|日剧|美剧|泰剧|国产剧|其他|Renren|[23]D[^】]*)】\s*(?=from\s+\S+\s*$|$)/i;
   const animes = [];
   for (const anime of result.animes || []) {
     const prepared = await prepareCurrentEpisode(anime.animeId, params);
     const source = prepared?.source || (params.sourceMode === 'most' ? await loadedWorkSource(anime.animeId, params) : null);
+    const title = typeof anime.animeTitle === 'string'
+      ? anime.animeTitle.replace(hiddenCategory, ' ')
+      : anime.animeTitle;
     animes.push({ ...anime,
       animeId: anime.animeId === EMPTY_ANIME_ID ? EMPTY_ANIME_ID : publicId(anime.animeId, 'anime', params, source || '', prepared?.token),
-      animeTitle: displayModeTitle(anime.animeTitle, params.sourceMode, source),
+      animeTitle: displayModeTitle(title, params.sourceMode, source),
     });
   }
   return { ...result, animes };
