@@ -1,4 +1,4 @@
-const version = '1.1.0';
+const version = '1.1.2';
 
 export default {
   id: 'logvar.danmu',
@@ -19,8 +19,8 @@ export default {
     },
     {
       name: 'enabledSources', title: '启用来源（未设置时使用默认来源）', type: 'input',
-      value: 'tencent,iqiyi,imgo,bilibili,youku,dandan,renren,hanjutv',
-      description: '填写时用逗号分隔；填写内容会替换默认列表；腾讯=tencent，爱奇艺=iqiyi，芒果=imgo，B站=bilibili，优酷=youku，弹弹play=dandan，人人=renren，韩剧TV=hanjutv',
+      value: 'tencent,iqiyi,imgo,bilibili,youku,dandan,renren,hanjutv,hg,hgmj',
+      description: '填写时用逗号分隔；填写内容会替换默认列表；腾讯=tencent，爱奇艺=iqiyi，芒果=imgo，B站=bilibili，优酷=youku，弹弹play=dandan，人人=renren，韩剧TV=hanjutv，红果短剧=hg，红果漫剧=hgmj',
     },
     { name: 'bilibiliCookie', title: 'B站 Cookie（可选）', type: 'input' },
     { name: 'blockedWords', title: '屏蔽词（可选，沿用 LogVar 规则）', type: 'input' },

@@ -1,10 +1,22 @@
 # LogVar Forward / Rex 通用弹幕模块
 
-1.1.0 缩小模块文件，并精简作品标题中的分类标签，让 `from 来源` 更容易看全。
+## 1.1.2 通用版
 
-当前版本 **1.1.0**，两个播放器导入同一份 [logvar-1.1.0.js](../dist/logvar-1.1.0.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
+Forward 和 Rex 可导入同一份 [logvar-1.1.2.js](../dist/logvar-1.1.2.js)。在 1.1.0 的 8 个默认来源上增加红果短剧 `hg` 和红果漫剧 `hgmj`。只测试红果时可填写 `hg,hgmj`。已有配置中的 `hongguo` 和 `hongguomanju` 仍然有效。
 
-[JS 原文导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar-1.1.0.js) · [模块更新记录](CHANGELOG.md)
+红果按播放器传入的季数或片名中的季号筛选。以原名《全球死考》搜索，匹配红果现名《全球终考》的[第一季（785 集）](https://hongguoduanju.com/detail?series_id=7697459724635098174)和[第二季（250 集）](https://hongguoduanju.com/detail?series_id=7703760419889876030)。播放器未传季数且片名不含季号时，按第一季搜索。可手动搜索“全球终考第二季”或“全球死考 S02”。指定季未收录时，红果不会回退到第一季。更换版本后请重新搜索选集，避免播放器沿用旧选择。
+
+用作品名或片名前缀搜索，例如“全球死考”。片名来自构建时收录的红果[短剧](https://hongguoduanju.com/category/real-drama)和[漫剧](https://hongguoduanju.com/category/comic-drama)公开目录，并非实时全站搜索。未收录的作品可以只启用对应的一个红果来源，在搜索框输入详情页 `series_id` 后面的数字。此时分类由所选来源指定。
+
+分集与弹幕由模块直连红果官网获取。可选集数取决于当次网页提供的公开分集，可能少于作品总集数。两个红果来源独立列出，避免把同名短剧、漫剧或其他改编版的弹幕混在一起。单集最多查询 10 分钟、24 页，仍受模块整体超时限制。
+
+维护者可在仓库根目录运行 `node server/forward/update-hongguo.mjs` 刷新目录，再运行 `node server/forward/build.mjs` 重新打包。正常构建使用随项目保存的片名和作品 ID，无需联网更新目录。
+
+## 下载与导入
+
+[上一版 1.1.0](../dist/logvar-1.1.0.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
+
+[JS 原文导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar-1.1.2.js) · [模块更新记录](CHANGELOG.md)
 
 ## 适用范围与升级
 
@@ -18,7 +30,7 @@
 
 - **合并全部来源**：合并本次完成的有效整集弹幕并去重。
 - **仅保留弹幕最多的来源**：按归一化、无效项过滤、屏蔽词过滤和去重后的整集数量比较，只输出胜出来源。同数量按来源键名确定，不按填写顺序选择。
-- 默认启用腾讯、爱奇艺、芒果、B站、优酷、弹弹play、人人、韩剧TV，共 8 个来源。
+- 默认启用腾讯、爱奇艺、芒果、B站、优酷、弹弹play、人人、韩剧TV、红果短剧、红果漫剧，共 10 个来源。
 - **爱壹帆已从模块可用来源中移除**。旧配置中的 aiyifan 自动忽略，旧分集链接也不再触发该来源请求。Android APP 的来源不受此模块变更影响。
 - 填写“启用来源”时用逗号分隔，填写内容会替换默认列表，不分优先级。未设置时使用默认来源。
 - 去重间隔可直接填写 0～30 的数字，支持小数；空白默认 1，0 为精确时间去重。支持可选 B站 Cookie 和屏蔽词。

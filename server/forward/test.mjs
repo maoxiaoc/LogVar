@@ -75,7 +75,13 @@ assert.ok(!metadata.globalParams.some(param => /sourceOrder|platformOrder|otherS
 assert.equal(h.api.normalizeConfig({ enabledSources: 'youku,bilibili,tencent' }).SOURCE_ORDER,
   h.api.normalizeConfig({ enabledSources: 'tencent,youku,bilibili' }).SOURCE_ORDER);
 const defaultSources = h.api.normalizeConfig().SOURCE_ORDER;
-assert.equal(defaultSources.split(',').length, 8);
+assert.equal(defaultSources.split(',').length, 10);
+for (const key of ['hongguo', 'hongguomanju']) assert.ok(defaultSources.split(',').includes(key));
+assert.ok(metadata.globalParams.find(p => p.name === 'enabledSources').value.endsWith(',hg,hgmj'));
+for (const [short, original] of [['hg', 'hongguo'], ['hgmj', 'hongguomanju']]) {
+  assert.equal(h.api.normalizeConfig({ enabledSources: short }).SOURCE_ORDER, original);
+  assert.equal(h.api.normalizeConfig({ enabledSources: short + ',' + original }).SOURCE_ORDER, original);
+}
 for (const enabledSources of [undefined, null, '', '  \t\n']) {
   assert.equal(h.api.normalizeConfig({ enabledSources }).SOURCE_ORDER, defaultSources);
 }
@@ -106,6 +112,101 @@ assert.equal(h.api.displayModeTitle('【取最多（候选：iqiyi&腾讯）】 
 assert.equal(h.api.displayModeTitle('【iqiyi&tencent】 第2集','most'),'第2集');
 assert.equal(h.api.displayModeTitle('测试作品 from iqiyi&tencent','most'),'测试作品');
 assert.equal(h.api.displayModeTitle('故事【电视剧】 from constructor','most'),'故事【电视剧】 from constructor');
+
+// Public episodes and two time windows, using the actual release catalogue.
+for (const [title, source, label, mode] of [
+  ['全球死考', 'hgmj', '红果漫剧', 'most'],
+  ['与君朝朝赴明月', 'hg', '红果短剧', 'mergeAll'],
+]) {
+  const module = host(new Map(), async url => {
+    const { pathname, searchParams: q } = new URL(url);
+    if (pathname === '/detail') {
+      const detail = { series_name: title, series_id: q.get('series_id'), episode_cnt: 129,
+        accessible_episode_cnt: 2, vid_list: ['v1_one', 'v1_two', 'v1_unavailable'] };
+      return { status: 200, data: '<script>' + JSON.stringify({ seriesDetail: detail }) + '</script>' };
+    }
+    if (pathname !== '/api/pc/danmaku' || q.get('item_id') !== 'v1_two') throw Error('Wrong episode');
+    const start = Number(q.get('start_time'));
+    const items = [{ id: '1', offset_time_ms: '428', content: '第一条' }];
+    if (start === 30) items.push({ id: '2', offset_time_ms: '30123', content: '第二条' });
+    return { status: 200, data: { isSuccess: true, data: {
+      items, has_more: start === 0, next_query_time_ms: '30000', next_offset: 0,
+    } } };
+  }, false);
+  const params = { title, episode: 2, sourceMode: mode, enabledSources: 'hg,hgmj' };
+  const { animes } = await module.context.searchDanmu(params);
+  assert.equal(animes.length, 1);
+  assert.ok(animes[0].animeTitle.endsWith('from ' + label), animes[0].animeTitle);
+  const episodes = await module.context.getDetailById({ ...params, animeId: animes[0].animeId });
+  assert.equal(episodes.length, 2);
+  assert.equal(episodes[1].episodeTitle, '【' + label + '】 第2集');
+  const result = await module.context.getCommentsById({ ...params, commentId: episodes[1].episodeId });
+  assert.equal(result.count, 2);
+  assert.ok(result.comments[1].p.startsWith('30.12,'));
+  assert.ok(result.comments[1].p.endsWith('[' + source + ']'));
+  assert.equal(module.requests.length, 3, 'Reuse public episode data and preloaded comments');
+}
+{
+  const module = host(new Map(), async () => ({ status: 403, data: '' }), false);
+  const params = { title: '1234567890123456789', enabledSources: 'hongguomanju' };
+  const { animes } = await module.context.searchDanmu(params);
+  assert.equal(animes[0].animeId, '__empty__');
+  assert.equal(module.requests.length, 1);
+  assert.equal(new URL(module.requests[0].url).searchParams.get('series_id'), params.title);
+}
+
+// Keep the same player storage while switching seasons. The old name of
+// this adaptation also prefixes a different, unseasoned 129-episode work.
+{
+  const titles = {
+    '7697459724635098174': '全球终考第一季',
+    '7703760419889876030': '全球终考第二季',
+    '7717144511784176702': '聚宝仙盆之杂灵根才是真BOSS第十八季',
+    '7671115782083841048': '聚宝仙盆之杂灵根才是真BOSS第八季',
+  };
+  const module = host(new Map(), async input => {
+    const url = new URL(input), id = url.searchParams.get('series_id');
+    if (url.pathname === '/detail') {
+      const seriesDetail = { series_id: id, series_name: titles[id], vid_list: ['v1_test'] };
+      return { status: 200, data: '<script>' + JSON.stringify({ seriesDetail }) + '</script>' };
+    }
+    return { status: 200, data: { isSuccess: true, data: {
+      items: [{ id: '1', offset_time_ms: '400', content: titles[id] }], has_more: false,
+    } } };
+  }, false);
+  const params = { title: '全球死考', enabledSources: 'hgmj', episode: '1', sourceMode: 'most' };
+  const load = async (args, expected) => {
+    const p = { ...params, ...args };
+    const { animes } = await module.context.searchDanmu(p);
+    assert.equal(animes.length, 1);
+    assert.ok(animes[0].animeTitle.startsWith(expected), JSON.stringify([args, animes]));
+    const animeId = animes[0].animeId;
+    const [episode] = await module.context.getDetailById({ ...p, animeId });
+    const commentId = episode.episodeId;
+    const out = await module.context.getCommentsById({ ...p, commentId });
+    assert.equal(out.comments[0].m, expected);
+    return { animeId, commentId };
+  };
+  const one = await load({ season: '1' }, '全球终考第一季');
+  const two = await load({ season: '2' }, '全球终考第二季');
+  assert.notEqual(one.animeId, two.animeId);
+  assert.notEqual(one.commentId, two.commentId);
+  const stale = { ...params, ...one, season: '2' };
+  assert.equal((await module.context.getDetailById(stale)).length, 0);
+  assert.equal((await module.context.getCommentsById(stale)).count, 0);
+  const sent = module.requests.length;
+  await load({ season: '1' }, '全球终考第一季');
+  for (const season of ['0', '12']) {
+    const none = await module.context.searchDanmu({ ...params, season });
+    assert.equal(none.animes[0].animeId, '__empty__');
+  }
+  assert.equal(module.requests.length, sent);
+  await load({ title: '全球思考 第二季' }, '全球终考第二季');
+  await load({ title: '全球死考：刚下刑场你让我去考试二季' }, '全球终考第二季');
+  await load({ title: '全球死考 S02E01' }, '全球终考第二季');
+  await load({ title: '聚宝仙盆之杂灵根才是真BOSS', season: '18' }, titles['7717144511784176702']);
+  await load({ title: '聚宝仙盆之杂灵根才是真BOSS第8季' }, titles['7671115782083841048']);
+}
 
 const inputs = [
   { source: 'bilibili', comments: [dataComment(10, '重复'), dataComment(10, '重复'), dataComment(20, 'B站')] },

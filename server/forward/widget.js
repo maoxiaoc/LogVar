@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import metadata from './metadata.js';
 import { searchMedia } from './media-match.js';
+import { acceptsHongguoEpisode, hongguoSeason } from './hongguo.js';
 export { mediaVendor } from './media-match.js';
 import { Globals, globals } from '../danmu_api/configs/globals.js';
 import { Envs } from '../danmu_api/configs/envs.js';
@@ -18,8 +19,11 @@ import { sha256 } from '../danmu_api/utils/codec-util.js';
 const STATE_KEY = `${metadata.id}.state.v1`;
 const EMPTY_ANIME_ID = '__empty__';
 const DEFAULT_SOURCES = metadata.globalParams.find(p => p.name === 'enabledSources').value;
-const ALIASES = { qq: 'tencent', qiyi: 'iqiyi', bilibili1: 'bilibili', mango: 'imgo' };
-const DISPLAY_NAMES = { tencent: '腾讯', qq: '腾讯', renren: '人人', dandan: '弹弹', bilibili: 'B站', bilibili1: 'B站', qiyi: 'iqiyi', aiyifan: '爱壹帆' };
+const ALIASES = { qq: 'tencent', qiyi: 'iqiyi', bilibili1: 'bilibili', mango: 'imgo', hg: 'hongguo', hgmj: 'hongguomanju' };
+const DISPLAY_NAMES = { tencent: '腾讯', qq: '腾讯', renren: '人人', dandan: '弹弹', bilibili: 'B站', bilibili1: 'B站', qiyi: 'iqiyi', aiyifan: '爱壹帆', hongguo: '红果短剧', hongguomanju: '红果漫剧' };
+for (const allowed of [Envs.ALLOWED_SOURCES, Envs.ALLOWED_PLATFORMS, Envs.MERGE_ALLOWED_SOURCES]) {
+  allowed.push('hongguomanju');
+}
 let loaded = false;
 let previousConfig = '';
 // The bundle also serializes host callbacks and creates a fresh core per call.
@@ -215,9 +219,11 @@ export function normalizeConfig(params = {}) {
   if (!['mergeAll', 'most'].includes(mode)) throw new Error('不支持的弹幕处理方式。');
   const minutes = Number(String(params.groupMinute ?? '').trim() || '1');
   if (!Number.isFinite(minutes) || minutes < 0 || minutes > 30) throw new Error('去重间隔应为 0～30 分钟。');
+  // Same-name live action and animated adaptations have independent timelines.
+  const mergeable = sources.filter(source => source !== 'hongguo' && source !== 'hongguomanju');
   return {
     SOURCE_ORDER: sources.join(','),
-    MERGE_SOURCE_PAIRS: sources.length > 1 ? sources.join('&') : '',
+    MERGE_SOURCE_PAIRS: mergeable.length > 1 ? mergeable.join('&') : '',
     MAX_DANMU_SOURCE: String(mode === 'most'),
     PLATFORM_ORDER: '',
     BILIBILI_COOKIE: String(params.bilibiliCookie || ''),
@@ -319,7 +325,14 @@ function run(params, operation) {
 export function searchDanmu(params = {}) {
   return run(params, async () => {
     const title = String(params.title || params.seriesName || '').trim();
-    const key = JSON.stringify(['search', configKey(params), title, params.tmdbId, params.type, params.season]);
+    const searchKey = ['search', configKey(params), title, params.tmdbId, params.type, params.season];
+    const redSources = globals.sourceOrderArr.filter(s => s === 'hongguo' || s === 'hongguomanju');
+    if (redSources.length) {
+      const season = hongguoSeason(params);
+      for (const source of redSources) getSourceByKey(source).requestedSeason = season;
+      searchKey.push('hongguo-season-v1', season);
+    }
+    const key = JSON.stringify(searchKey);
     const cached = await getCached(key, params);
     if (cached && restoreCachedState(cached.state)) return displaySearchResult(cached.result, params);
     const before = { animes: [...globals.animes], episodeIds: [...globals.episodeIds] };
@@ -346,6 +359,8 @@ export function getDetailById(params = {}) {
   if (params.animeId === EMPTY_ANIME_ID) return Promise.resolve(null);
   return run(params, async () => {
     if (params.animeId === undefined || params.animeId === null) return [];
+    const selected = globals.animes.find(a => String(a.animeId) === String(originalId(params.animeId, 'anime')));
+    if (!acceptsHongguoEpisode(selected?.links?.[0]?.url, params)) return [];
     const result = await (await getBangumi(`https://logvar.invalid/api/v2/bangumi/${originalId(params.animeId, 'anime')}`)).json();
     if (!result.bangumi) throw new Error('分集信息已失效，请重新搜索弹幕。');
     const packet = await prepareCurrentEpisode(params.animeId, params);
@@ -376,6 +391,11 @@ export function cleanComments(comments) {
   }).sort((a, b) => Number(a.p.split(',')[0]) - Number(b.p.split(',')[0]));
 }
 
+// Keep the registry and cache keys stable when shortening public source codes.
+function sourceCode(source) {
+  return source === 'hongguo' ? 'hg' : source === 'hongguomanju' ? 'hgmj' : source;
+}
+
 export function normalizeSourceComments(comments, source) {
   return (Array.isArray(comments) ? comments : []).flatMap(item => {
     if (!item || typeof item !== 'object') return [];
@@ -390,7 +410,7 @@ export function normalizeSourceComments(comments, source) {
     const stamp = p.split(',')[0];
     if (!stamp.trim() || !Number.isFinite(Number(stamp)) || Number(stamp) < 0 || typeof text !== 'string' || !text.trim()) return [];
     return [{ p, m: text, cid: item.cid, like: item.like, color_v2: item.color_v2,
-      _sourceLabel: item._sourceLabel || source, realTimeSource: item.realTimeSource }];
+      _sourceLabel: sourceCode(item._sourceLabel || source), realTimeSource: item.realTimeSource }];
   });
 }
 
@@ -401,7 +421,7 @@ function selectCommentResult(sourceResults, mode) {
     return { comments: best?.comments || [], source: best?.comments.length ? best.source : null };
   }
   sourceResults = sourceResults.map(result => ({ ...result, comments: normalizeSourceComments(result.comments, result.source) }));
-  const combined = sourceResults.flatMap(result => result.comments.map(item => ({ ...item, _sourceLabel: result.source })));
+  const combined = sourceResults.flatMap(result => result.comments.map(item => ({ ...item, _sourceLabel: sourceCode(result.source) })));
   const sources = [...new Set(sourceResults.filter(result =>
     cleanComments(convertToDanmakuJson(result.comments, result.source)).length > 0).map(result => result.source))];
   return { comments: cleanComments(convertToDanmakuJson(combined, sourceResults.map(result => result.source).join('＆'))), source: sources.join('&') || null };
@@ -476,6 +496,7 @@ export function getCommentsById(params = {}) {
     if (!Number.isSafeInteger(id)) throw new Error('弹幕分集 ID 无效，请重新选集。');
     const url = findUrlById(id);
     if (!url) throw new Error('分集缓存已失效，请重新搜索并选集。');
+    if (!acceptsHongguoEpisode(url, params)) return { count: 0, comments: [] };
     const comments = await preparedComments(params.commentId, params) || await loadComments(url, findTitleById(id), params);
     return { count: comments.length, comments };
   });

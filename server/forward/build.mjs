@@ -3,6 +3,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
+import { brotliCompressSync } from 'node:zlib';
 import metadata from './metadata.js';
 import { adaptTencentMethod } from './tencent-adapter.mjs';
 
@@ -56,6 +57,23 @@ const result = await build({
         if (/[\\/]brotli[\\/]dec[\\/]dictionary\.js$/.test(args.importer)) {
           return { path: path.join(root, 'node_modules/brotli/dec/dictionary-browser.js') };
         }
+      });
+      builder.onLoad({ filter: /[\\/]forward[\\/]hongguo-catalog\.json$/ }, async args => {
+        const catalog = JSON.parse(await readFile(args.path, 'utf8'));
+        const packed = brotliCompressSync(JSON.stringify(catalog)).toString('base64');
+        return { contents: packed, loader: 'text' };
+      });
+      // The widget uses the public web catalogue and danmaku API, independently
+      // of the Android server's mobile client and its request signing code.
+      builder.onLoad({ filter: /[\\/]sources[\\/]registry\.js$/ }, async args => {
+        const text = await readFile(args.path, 'utf8');
+        const contents = text
+          .replace("import HongguoSource from './hongguo.js';", "import HongguoSource from '../../forward/hongguo.js';")
+          .replace(/^  \{ key: 'hongguo',.*$/m, "$&\n  { key: 'hongguomanju', logName: '', factory: () => new HongguoSource('hongguomanju'), deps: [] },");
+        if (!contents.includes('forward/hongguo.js') || !contents.includes("key: 'hongguomanju'")) {
+          throw new Error('Hongguo registry adapter no longer matches core');
+        }
+        return { contents, loader: 'js', resolveDir: path.dirname(args.path) };
       });
       builder.onLoad({ filter: /[\\/]sources[\\/]aiyifan\.js$/ }, async args => {
         const text = await readFile(args.path, 'utf8');

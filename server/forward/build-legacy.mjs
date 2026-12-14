@@ -10,6 +10,8 @@ import { verifyTencentDownload, verifyTencentEmptyPrepared } from './tencent-dow
 const input = new URL('./legacy-core.js.txt', import.meta.url);
 const output = new URL('../dist/logvar-1.0.8.js', import.meta.url);
 const metadata = {...currentMetadata,version:'1.0.8',modules:currentMetadata.modules.filter(module=>module.id!=='testDanmuFlow')};
+metadata.globalParams = metadata.globalParams.map(p => p.name === 'enabledSources'
+  ? { ...p, value: p.value.split(',hg')[0], description: p.description.split('，红果短剧=')[0] } : p);
 let code = 'var WidgetMetadata = ' + JSON.stringify(metadata, null, 2) + ';\n' + await readFile(input, 'utf8');
 assert.equal(metadata.globalParams.find(p=>p.name==='groupMinute').type,'input');
 
