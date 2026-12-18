@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import metadata from './metadata.js';
+export { preparedNotice } from './cache.js';
 import { searchMedia } from './media-match.js';
 import { acceptsHongguoEpisode, hongguoSeason } from './hongguo.js';
 export { mediaVendor } from './media-match.js';
@@ -82,7 +83,7 @@ async function displaySearchResult(result, params) {
   const hiddenCategory = /\s*【(?:网络放送|韩剧|日剧|美剧|泰剧|国产剧|其他|Renren|[23]D[^】]*)】\s*(?=from\s+\S+\s*$|$)/i;
   const animes = [];
   for (const anime of result.animes || []) {
-    const prepared = await prepareCurrentEpisode(anime.animeId, params);
+    const prepared = animes.length === 0 ? await prepareCurrentEpisode(anime.animeId, params) : null;
     const source = prepared?.source || (params.sourceMode === 'most' ? await loadedWorkSource(anime.animeId, params) : null);
     const title = typeof anime.animeTitle === 'string'
       ? anime.animeTitle.replace(hiddenCategory, ' ')
@@ -122,7 +123,8 @@ async function prepareCurrentEpisode(animeId, params) {
   const selected = token ? await findPrepared(token) : null;
   const episode = requestedEpisode(params, anime) || (selected && anime.links?.find(link => link.id === selected.episodeId));
   if (!episode) {
-    if (token) throw new Error('预加载选择已过期，请重新搜索当前集。');
+    // A stale work token must not prevent the player from listing episodes.
+    if (token) return null;
     console.warn('[LogVar] 无法预先确定来源：播放器未提供可识别的当前集号，或当前作品没有该集。');
     return null;
   }
@@ -134,13 +136,30 @@ async function prepareCurrentEpisode(animeId, params) {
   return prepared;
 }
 
+export let recoveryNotice = '';
 async function preparedComments(commentId, params) {
   const token = String(commentId || '').split(':')[5];
   if (!token) return null;
   const packet = await findPrepared(token);
   const id = Number(originalId(commentId, 'episode'));
-  if (!packet || packet.episodeId !== id || packet.key !== preparedKey(findUrlById(id), findTitleById(id), params))
-    throw new Error('预加载弹幕已过期或处理设置已改变，请重新搜索选集。');
+  if (packet && packet.episodeId !== id) throw new Error('预加载分集不一致，请重新选集。');
+  const url = findUrlById(id), title = findTitleById(id);
+  const key = preparedKey(url, title, params);
+  if (!packet || packet.key !== key) {
+    if (packet) {
+      const [, savedUrl, savedTitle] = JSON.parse(packet.key);
+      if (savedUrl !== url || savedTitle !== title) throw new Error('分集来源已改变，请重新选集。');
+    }
+    const current = await findPrepared(key);
+    if (current?.episodeId === id && current.comments?.length) {
+      recoveryNotice = '已复用当前分集预加载';
+      return current.comments;
+    }
+    recoveryNotice = packet ? '设置已变，按当前设置读取' : '旧预加载失效，按分集恢复';
+    const selection = await loadComments(url, title, params, true);
+    if (selection.comments.length) await savePrepared(key, { ...selection, episodeId: id });
+    return selection.comments;
+  }
   // Older versions could persist an empty prefetch. Let playback retry instead
   // of treating that transient failure as a completed ten-minute result.
   return packet.comments?.length ? packet.comments : null;
@@ -322,9 +341,21 @@ function run(params, operation) {
   return task;
 }
 
+export function danmuSearchTitle(params) {
+  const title = String(params.title || '').trim();
+  const series = String(params.seriesName || '').trim();
+  const episode = String(params.episodeName || '').trim();
+  if (params.type === 'movie' || /^https?:\/\/|^\d{18,20}$/i.test(title)) return title || series;
+  const playback = params.type === 'tv' || params.episode || params.episodeNumber || episode;
+  const name = series && playback ? series : title || series;
+  if (!playback) return name;
+  return name.replace(/\s+第\s*\d+\s*[集话](?:\s*[-—:：].*)?$/, '')
+    .replace(/\s*[(（](?:19|20)\d{2}[)）]\s*$/, '').trim() || name;
+}
+
 export function searchDanmu(params = {}) {
   return run(params, async () => {
-    const title = String(params.title || params.seriesName || '').trim();
+    const title = danmuSearchTitle(params);
     const searchKey = ['search', configKey(params), title, params.tmdbId, params.type, params.season];
     const redSources = globals.sourceOrderArr.filter(s => s === 'hongguo' || s === 'hongguomanju');
     if (redSources.length) {

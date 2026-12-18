@@ -1,8 +1,8 @@
 # LogVar Forward / Rex 通用弹幕模块
 
-## 1.1.2 通用版
+## 1.2.0 通用版
 
-Forward 和 Rex 可导入同一份 [logvar-1.1.2.js](../dist/logvar-1.1.2.js)。在 1.1.0 的 8 个默认来源上增加红果短剧 `hg` 和红果漫剧 `hgmj`。只测试红果时可填写 `hg,hgmj`。已有配置中的 `hongguo` 和 `hongguomanju` 仍然有效。
+Forward 和 Rex 可导入同一份 [logvar-1.2.0.js](../dist/logvar-1.2.0.js)。在 1.1.0 的 8 个默认来源上增加红果短剧 `hg` 和红果漫剧 `hgmj`。只测试红果时可填写 `hg,hgmj`。已有配置中的 `hongguo` 和 `hongguomanju` 仍然有效。
 
 红果按播放器传入的季数或片名中的季号筛选。以原名《全球死考》搜索，匹配红果现名《全球终考》的[第一季（785 集）](https://hongguoduanju.com/detail?series_id=7697459724635098174)和[第二季（250 集）](https://hongguoduanju.com/detail?series_id=7703760419889876030)。播放器未传季数且片名不含季号时，按第一季搜索。可手动搜索“全球终考第二季”或“全球死考 S02”。指定季未收录时，红果不会回退到第一季。更换版本后请重新搜索选集，避免播放器沿用旧选择。
 
@@ -14,9 +14,9 @@ Forward 和 Rex 可导入同一份 [logvar-1.1.2.js](../dist/logvar-1.1.2.js)。
 
 ## 下载与导入
 
-[上一版 1.1.0](../dist/logvar-1.1.0.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
+[上一版 1.1.2](../dist/logvar-1.1.2.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
 
-[JS 原文导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar-1.1.2.js) · [模块更新记录](CHANGELOG.md)
+[固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js) · [模块更新记录](CHANGELOG.md)
 
 ## 适用范围与升级
 
@@ -43,7 +43,7 @@ Forward 和 Rex 可导入同一份 [logvar-1.1.2.js](../dist/logvar-1.1.2.js)。
 
 来源使用 `from 人人&弹弹`、`【人人&弹弹】` 格式，不添加“合并”“取最多”“候选”前缀。最多模式未知时不猜测来源，加载后记录真实胜出来源。播放器提供可识别的当前集号时，可先获取该集弹幕并确定来源，再返回对应标签，播放复用同一批预加载结果。
 
-预加载最多 4 份、合计 800 万 JSON 字符，有效期 10 分钟；其他缓存最多 8 项、合计约 200 万 JSON 字符。大条目可能不缓存。过期、清理或处理设置改变后，需重新匹配。模块不能主动更新已打开的播放器页面，重新搜索或选集后才会读取新标签。
+预加载最多 4 份、合计 800 万 JSON 字符，有效期 10 分钟；其他缓存最多 8 项、合计约 200 万 JSON 字符。大条目可能不缓存。预加载失效后，仍有有效分集记录时可重新获取。模块不能主动更新已打开的播放器页面，重新搜索或选集后才会读取新标签。
 
 ## 加载时间与兼容
 

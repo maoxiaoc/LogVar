@@ -1,10 +1,10 @@
 # Rex 使用 LogVar 通用弹幕模块
 
-1.1.2 新增红果短剧 `hg` 和红果漫剧 `hgmj`，默认启用 10 个来源。红果按季匹配，片名目录和官网公开分集覆盖有限。
+1.2.0 支持大批弹幕分块缓存和失效恢复，搜索时只预加载首选作品的当前集。新增「查看最近弹幕调用记录」。
 
-当前版本 **1.1.2**，与 Forward 使用同一份 [logvar-1.1.2.js](../dist/logvar-1.1.2.js)。
+当前版本 **1.2.0**，与 Forward 使用同一份 [logvar-1.2.0.js](../dist/logvar-1.2.0.js)。
 
-- [JS 原文导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar-1.1.2.js)
+- [固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js)
 - [模块更新记录](../forward/CHANGELOG.md)
 - [配置、缓存、来源标签、加载时间与构建说明](../forward/README.md)
 

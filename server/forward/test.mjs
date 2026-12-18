@@ -59,6 +59,15 @@ function host(store = new Map(), respond = async () => { throw new Error('Unexpe
 }
 
 const h = host();
+assert.equal(h.api.danmuSearchTitle({title:'天赋 第1集 - 信念棒球', episode:'1'}),'天赋');
+const playbackTitle = { title: '信念棒球', seriesName: '天赋 (2026)', episode: '1', type: 'tv' };
+assert.equal(h.api.danmuSearchTitle(playbackTitle), '天赋');
+assert.equal(h.api.danmuSearchTitle({ ...playbackTitle, title: '天赋（2026）', seriesName: '' }), '天赋');
+assert.equal(h.api.danmuSearchTitle({ ...playbackTitle, type: 'movie' }), '信念棒球');
+for (const title of ['https://example.com/movie', '7703760419889876030']) {
+  assert.equal(h.api.danmuSearchTitle({ ...playbackTitle, title }), title);
+}
+assert.equal(h.api.danmuSearchTitle({ title: '手动搜索', seriesName: '原剧名' }), '手动搜索');
 assert.equal(typeof h.api.displayModeTitle,'function','来源标签必须按本次处理策略重新生成');
 assert.equal(metadata.globalParams.find(p => p.name === 'groupMinute').type, 'input', '去重间隔必须是可键入数字的输入框');
 assert.ok(!metadata.globalParams.some(p => p.name === 'cacheMode'), '缓存自动使用，不显示缓存策略选择');
@@ -603,7 +612,12 @@ for (const sourceMode of ['most','mergeAll']) {
   const output=await cold.context.getCommentsById({...params,commentId:list[2].episodeId});
   assert.equal(output.count,sourceMode==='most'?3:5);
   await cold.context.clearDanmuCache();
-  await assert.rejects(()=>cold.context.getCommentsById({...params,commentId:list[2].episodeId}),/过期|改变/);
+  const replay = {...params,commentId:list[2].episodeId};
+  assert.equal((await module.context.getCommentsById(replay)).count, output.count);
+  assert.equal(module.requests.length,4,'Cleared preparation must reload the same episode');
+  assert.equal((await cold.context.getCommentsById(replay)).count,output.count);
+  assert.equal((await cold.context.getCommentsById({...replay,sourceMode:sourceMode==='most'?'mergeAll':'most'})).count,sourceMode==='most'?5:3);
+  assert.equal(cold.requests.length,0,'Repeated stale IDs reuse restored data');
 }
 
 // A failed/empty candidate must not be named as a contributor to a merge.

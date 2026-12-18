@@ -1,4 +1,4 @@
-const version = '1.1.2';
+const version = '1.2.0';
 
 export default {
   id: 'logvar.danmu',
@@ -28,6 +28,7 @@ export default {
       description: '填写 0～30 的数字，未填写时为 1。' },
   ],
   modules: [
+    { id: 'playbackReport', title: '查看最近弹幕调用记录', functionName: 'playbackReport', params: [], cacheDuration: 0 },
     { id: 'searchDanmu', title: '搜索弹幕', functionName: 'searchDanmu', type: 'danmu', params: [], cacheDuration: 0 },
     { id: 'getDetail', title: '选择分集', functionName: 'getDetailById', type: 'danmu', params: [], cacheDuration: 0 },
     { id: 'getComments', title: '加载弹幕', functionName: 'getCommentsById', type: 'danmu', params: [], cacheDuration: 0 },

@@ -231,6 +231,26 @@ for (const key of Object.keys(currentLogvar)) {
 }
 var logvarPending = Promise.resolve();
 var logvarInflight = new Map();
+var reportKey = 'logvar.danmu.trace.120.recovery';
+async function readReport() {
+  try { return JSON.parse(await Widget.storage.get(reportKey) || '[]'); } catch (_) { return []; }
+}
+async function playbackReport() {
+  const rows = await readReport();
+  const description = rows.length ? rows.join(' | ') : '暂无调用记录';
+  for (const row of rows) console.log('[LogVar诊断] ' + row);
+  return [{description, id:'report', type:'url', title:'最近弹幕调用记录'}];
+}
+async function tracePlayback(name, params, state) {
+  try {
+    if (name === 'clearDanmuCache') return await Widget.storage.set(reportKey, '[]');
+    const rows = await readReport();
+    const safe = value => /[:/?=&]/.test(String(value)) ? '…' : String(value || '').slice(0,40);
+    const input = name === 'searchDanmu' && state === '开始' ? ['标题', params.title, '剧名', params.seriesName, '季',params.season,'集',params.episode,'搜索词',currentLogvar.danmuSearchTitle(params),'TMDB',params.tmdbId].map(safe).join(' ') : '';
+    rows.push([new Date().toISOString().slice(11,19)+'Z',name,input,state].join(' '));
+    await Widget.storage.set(reportKey,JSON.stringify(rows.slice(-12)));
+  } catch (_) {}
+}
 function logvarCallback(name, params) {
   const key = JSON.stringify([name, Object.entries(params || {}).sort(([a], [b]) => a.localeCompare(b))]);
   if (logvarInflight.has(key)) return logvarInflight.get(key);
@@ -240,12 +260,19 @@ function logvarCallback(name, params) {
     console.log('[LogVar耗时] ' + JSON.stringify({ phase: 'callback-start', callback: name, queueMs: startedAt - queuedAt }));
     currentLogvar = createLogvarRuntime();
     try {
+      const trace = (params?.commentId ?? params?.animeId) !== '__empty__';
+      if (trace) await tracePlayback(name, params || {}, '开始');
       const value = await currentLogvar[name](params);
+      const summary = value?.animes ? '首项 '+String(value.animes[0]?.animeTitle || '').replace(/https?:[^ ]+/g,'…').slice(0,65)
+        : '数量 '+(value?.count ?? value?.length ?? 0);
+      if (trace) await tracePlayback(name, {}, summary+' '+currentLogvar.recoveryNotice+' '+currentLogvar.preparedNotice+' '+(Date.now()-startedAt)+'ms');
       console.log('[LogVar耗时] ' + JSON.stringify({ phase: 'callback-return', callback: name,
         elapsedMs: Date.now() - startedAt, shape: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value,
         count: value?.count ?? value?.animes?.length ?? (Array.isArray(value) ? value.length : null) }));
       return value;
     } catch (error) {
+      const reason = String(error?.message || '').replace(/https?:[^ ]+/gi,'[URL]').split(/cookie|token|authorization|password/i)[0].slice(0,100);
+      await tracePlayback(name, {}, '异常 '+error?.name+' '+reason+' '+(Date.now()-startedAt)+'ms');
       console.log('[LogVar耗时] ' + JSON.stringify({ phase: 'callback-error', callback: name, elapsedMs: Date.now() - startedAt }));
       throw error;
     }

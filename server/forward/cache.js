@@ -18,11 +18,72 @@ export async function beginCacheCallback() {
   return changed;
 }
 
+// Some players silently discard large values. Store the current packet in
+// verified pieces if a single write fails. Commit the manifest last.
+const chunkKey = i => PREPARED_KEY + '.part.' + i;
+const maxParts = 128;
+const partsOf = data => Number.isInteger(data?.parts) && data.parts > 0 && data.parts <= maxParts ? data.parts : 0;
+let previousParts = 0;
+async function clearParts(start, end) {
+  for (let i = start; i < end; i++) {
+    await Widget.storage.set(chunkKey(i), '');
+    if (await Widget.storage.get(chunkKey(i))) throw new Error('预加载分块清理失败');
+  }
+}
+async function saveParts(item) {
+  const text = JSON.stringify([item]);
+  const size = 60000;
+  const parts = Math.ceil(text.length / size);
+  if (parts > maxParts) return false;
+  let written = 0, committed = false;
+  try {
+    let pos = 0;
+    while (pos < text.length) {
+      if (written >= maxParts) return false;
+      let end = Math.min(pos + size, text.length);
+      if (text.charCodeAt(end - 1) >= 0xd800 && text.charCodeAt(end - 1) <= 0xdbff) end--;
+      const key = chunkKey(written++);
+      const value = item.token + ':' + text.slice(pos, end);
+      await Widget.storage.set(key, value);
+      if (await Widget.storage.get(key) !== value) return false;
+      pos = end;
+    }
+    if (String(await Widget.storage.get(EPOCH_KEY) || '0') !== epoch) return false;
+    const manifest = JSON.stringify({ parts: written, token: item.token, epoch, expires: item.expires });
+    await Widget.storage.set(PREPARED_KEY, manifest);
+    committed = (await Widget.storage.get(PREPARED_KEY)) === manifest;
+    if (committed) {
+      await clearParts(written, previousParts);
+      previousParts = written;
+      prepared = [item];
+      preparedNotice = '分块写入成功 ' + written + '块';
+    }
+    return committed;
+  } finally {
+    if (!committed) await clearParts(0, written);
+  }
+}
+
 async function loadPrepared() {
   if (prepared) return;
   const raw = await Widget.storage.get(PREPARED_KEY);
   let data;
   try { data = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) {}
+  previousParts = partsOf(data);
+  if (previousParts && data.epoch === epoch && data.expires > Date.now()) {
+    try {
+      const prefix = data.token + ':';
+      const chunks = [];
+      for (let i = 0; i < previousParts; i++) {
+        const chunk = await Widget.storage.get(chunkKey(i));
+        if (!chunk?.startsWith(prefix)) throw new Error('分块不完整');
+        chunks.push(chunk.slice(prefix.length));
+      }
+      const items = JSON.parse(chunks.join(''));
+      data = items[0]?.token === data.token ? items : [];
+      preparedNotice = '已读取分块 ' + previousParts + '块';
+    } catch (_) { data = []; preparedNotice = '分块读取失败'; }
+  }
   prepared = Array.isArray(data) ? data.filter(p => p.epoch === epoch && p.expires > Date.now()) : [];
 }
 
@@ -32,20 +93,34 @@ export async function findPrepared(keyOrToken) {
   return item ? clone(item) : null;
 }
 
+export let preparedNotice = '';
 export async function savePrepared(key, selection) {
   if (!Array.isArray(selection.comments) || !selection.comments.length) return null;
   if (String(await Widget.storage.get(EPOCH_KEY) || '0') !== epoch) throw new Error('弹幕缓存已清理，请重新搜索选集。');
   await loadPrepared();
   const item = { key, ...clone(selection), epoch, expires: Date.now() + 600000,
     token: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) };
-  if (JSON.stringify(item).length > 8000000) throw new Error('当前集弹幕过大，无法保留预加载结果。');
-  prepared = [...prepared.filter(p => p.key !== key), item].slice(-4);
-  while (JSON.stringify(prepared).length > 8000000) prepared.shift();
-  await Widget.storage.set(PREPARED_KEY, JSON.stringify(prepared));
-  const stored = await Widget.storage.get(PREPARED_KEY);
-  const checked = typeof stored === 'string' ? JSON.parse(stored) : stored;
-  if (!Array.isArray(checked) || !checked.some(p => p.token === item.token)) throw new Error('预加载弹幕存储校验失败。');
-  return item;
+  const batch = [...prepared.filter(p => p.key !== key), item].slice(-4);
+  while (batch.length && JSON.stringify(batch).length > 8000000) batch.shift();
+  for (const candidate of batch.length > 1 ? [batch, [item]] : batch.length ? [batch] : []) {
+    if (String(await Widget.storage.get(EPOCH_KEY) || '0') !== epoch) throw new Error('弹幕缓存已清理，请重新搜索选集。');
+    try {
+      await Widget.storage.set(PREPARED_KEY, JSON.stringify(candidate));
+      const stored = await Widget.storage.get(PREPARED_KEY);
+      const checked = typeof stored === 'string' ? JSON.parse(stored) : stored;
+      if (Array.isArray(checked) && checked.some(p => p?.token === item.token)) {
+        await clearParts(0, previousParts);
+        previousParts = 0;
+        prepared = candidate;
+        return item;
+      }
+    } catch (_) { /* Retry with only this episode, then omit the token. */ }
+  }
+  if (String(await Widget.storage.get(EPOCH_KEY) || '0') !== epoch) throw new Error('弹幕缓存已清理，请重新搜索选集。');
+  try { if (await saveParts(item)) return item; } catch (_) {}
+  if (String(await Widget.storage.get(EPOCH_KEY) || '0') !== epoch) throw new Error('弹幕缓存已清理，请重新搜索选集。');
+  preparedNotice = '预加载未写入，按分集读取 ' + selection.comments.length + '条';
+  return { ...selection, token: '' };
 }
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -97,6 +172,8 @@ export async function clearModuleCache() {
   let saved;
   try { saved = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (_) {}
   if (!Array.isArray(saved) || saved.length) throw new Error('模块缓存清理校验失败，存储写入未生效。');
+  await clearParts(0, previousParts);
+  previousParts = 0;
   await Widget.storage.set(PREPARED_KEY, '[]');
   const checkedPrepared = await Widget.storage.get(PREPARED_KEY);
   if (JSON.stringify(typeof checkedPrepared === 'string' ? JSON.parse(checkedPrepared) : checkedPrepared) !== '[]')
