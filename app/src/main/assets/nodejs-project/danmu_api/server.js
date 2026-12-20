@@ -1,4 +1,3 @@
-import { createRequire } from 'module';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -22,18 +21,9 @@ import { formatHostForUrl, listenOnAllInterfaces } from './utils/server-listen-u
 // server.js - 本地node智能启动脚本：根据 Node.js 环境自动选择最优启动模式
 // =====================
 
-// 导入 ES module 兼容层（始终加载，但内部会根据需要启用）
-import './esm-shim.cjs';
-
-// 预加载 node-fetch v3：仅在 Node < 20.19.0 等需兼容层的环境实际加载，其他环境为无操作；必须在首个请求前完成，否则 esm-shim 的 require 代理会拒绝同步取用
-if (typeof global.loadNodeFetch === 'function') {
-  await global.loadNodeFetch();
-}
-
-// 构建 CommonJS 环境下才有的全局变量
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const require = createRequire(import.meta.url);
+// main.cjs uses native import() on Android Node 18. All node-fetch callers use
+// ESM too, so installing the CommonJS shim would unnecessarily require esbuild.
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // 配置文件路径在项目根目录（server.js 的上一级目录）
 const configDir = path.join(__dirname, '..', 'config');

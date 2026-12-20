@@ -3,7 +3,6 @@ package app.logvar;
 import android.app.*;
 import android.content.Intent;
 import android.os.IBinder;
-import java.io.File;
 
 /** Owns the native runtime so stopping the service also releases its heap. */
 public final class ServerService extends Service {
@@ -17,7 +16,7 @@ public final class ServerService extends Service {
         .setContentTitle("Logvar 弹幕服务")
         .setContentText("正在为播放器提供弹幕服务")
         .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build());
-    NodeRuntime.start(new File(getFilesDir(), "nodejs-project").getAbsolutePath(), this::stopSelf);
+    NodeRuntime.start(this, this::stopSelf);
   }
   @Override public int onStartCommand(Intent intent, int flags, int id) { return START_STICKY; }
   @Override public IBinder onBind(Intent intent) { return null; }

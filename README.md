@@ -2,13 +2,13 @@
 
 弹幕获取与多来源合并工具，提供 **Android 弹幕 API 服务**和 **Forward / Rex 通用弹幕模块**。
 
-当前版本：**测试版 12.0.0（12.0.0-beta）**。服务随应用在手机本地运行，无需 Termux，也无需另行部署服务器。12.0.0 增加搜索与弹幕等待预算，修复爱奇艺、腾讯来源，并关闭爱壹帆来源。变更详见 [更新记录](CHANGELOG.md)，开发交接见 [12.0.0 交接文档](交接文档-测试版12.0.0.md)。
+Android 当前版本为 **[测试版 13.0.0（13.0.0-beta）](https://github.com/maoxiaoc/LogVar/releases/tag/v13.0.0-beta)**。新增红果短剧、红果漫剧和最近弹幕调用记录，安装包缩小至 21.65 MB。服务随应用在手机本地运行，无需 Termux 或单独部署服务器。详见 [更新记录](CHANGELOG.md)。
 
 ## 适用范围：选择哪一种？
 
 | 形式 | 适用播放器 / 环境 | 是否需要其他设备运行服务 |
 | --- | --- | --- |
-| Android APP（测试版 12.0.0） | 支持填写兼容自定义弹幕 API 地址的播放器；服务运行于 Android 手机，可供本机或同一局域网设备访问 | 需要 Android 手机运行服务 |
+| Android APP（测试版 13.0.0） | 支持填写兼容自定义弹幕 API 地址的播放器；服务运行于 Android 手机，可供本机或同一局域网设备访问 | 需要 Android 手机运行服务 |
 | 通用模块（1.2.0） | **Forward / Rex 播放器**中支持 JavaScript 弹幕模块的版本，面向 Apple TV / tvOS 使用场景 | 不需要 Android APP、电脑或 NAS 常驻 |
 
 从 1.0.10 起，Forward 和 Rex 导入同一份 JS 文件。模块在播放器内部执行，不是独立 tvOS 应用或后台 HTTP 服务器；不适用于只接受弹幕 API 地址而不支持这类脚本的其他播放器。其他客户端平台未逐一验证，不据此宣称全部兼容。
@@ -49,11 +49,11 @@
 
 ### 弹幕源与检测
 
-- 支持管理腾讯视频、爱奇艺、B站、弹弹play、芒果 TV、优酷、人人视频、韩剧TV等弹幕源。
+- 支持管理腾讯视频、爱奇艺、B站、弹弹play、芒果 TV、优酷、人人视频、韩剧TV、红果短剧和红果漫剧共 10 个来源。
 - 可单独启用或停用每个弹幕源；未启用的来源不会参与搜索和下载。
 - 支持通过左侧拖拽手柄调整来源顺序，用于控制查询优先级。
 - 支持开启或关闭多源弹幕合并，减少同一内容来自多个来源时的重复弹幕。
-- 可检测当前已启用的弹幕源，依次验证搜索、读取分集和下载单集弹幕流程，并展示每个来源的结果、弹幕数量和检测时间。
+- 可检测当前已启用的弹幕源，依次验证搜索、读取分集和下载单集弹幕流程，并展示每个来源的检测结果和弹幕数量。
 
 ### 缓存与资源管理
 
@@ -61,6 +61,7 @@
 - 进入首页或在首页恢复前台时读取缓存，清理完成后立即重新读取；不采用每两秒轮询缓存的方式。读取失败显示“暂时无法读取”，小于 1 KB 的缓存以 B 显示。
 - 支持按类别清理缓存，也可一次清理全部缓存。
 - 清理缓存不会删除 API Token、管理 Token 或弹幕源配置。
+- 在「设置」中可查看最近 12 条弹幕调用记录，包括搜索、自动匹配和下载。记录仅保存在本机，可手动清空。
 - 支持查看网络状态与服务监听状态，便于排查播放器无法连接的问题。
 
 ### 安全与应用设置
@@ -74,15 +75,17 @@
 弹幕源的实际可用性会受平台接口、网络、地区与访问限制影响；一次检测成功不代表持续可用，零条弹幕也不一定表示接口失效。
 ## 下载与使用
 
-测试版 12.0.0 安装包如下；已发布版本可从 [Releases](https://github.com/maoxiaoc/LogVar/releases) 下载。
+从 [测试版 13.0.0 发布页](https://github.com/maoxiaoc/LogVar/releases/tag/v13.0.0-beta) 下载 APK 和 SHA256SUMS.txt。历史版本见 [Releases](https://github.com/maoxiaoc/LogVar/releases)。
 
 | 安装包 | 适用设备 |
 | --- | --- |
-| `Logvar-12.0.0-beta-arm64-v8a.apk` | 支持 64 位 ARM 应用的 Android 手机 |
+| [Logvar-13.0.0-beta-arm64-v8a.apk](https://github.com/maoxiaoc/LogVar/releases/download/v13.0.0-beta/Logvar-13.0.0-beta-arm64-v8a.apk)（21.65 MB） | 支持 64 位 ARM 应用的 Android 手机 |
 
 最低支持 Android 8.0（API 26）。本次仅提供 arm64-v8a，不提供 32 位 ARM、x86_64 或通用安装包。
 
-本次沿用原签名，versionCode 为 14，可从维护者签名的 arm64-v8a 9.0.0 覆盖升级并保留应用数据。旧架构包仍保留在 6.0.0 Release 中。同签名不代表可以直接降级，Android 仍会检查内部版本号。
+本次沿用原签名，versionCode 为 17，可从维护者签名的 arm64-v8a 旧版覆盖升级并保留应用数据。旧架构包仍保留在 6.0.0 Release 中。同签名不代表可以直接降级，Android 仍会检查内部版本号。
+
+**升级提示** 覆盖安装会保留原有来源设置。如需使用红果短剧和红果漫剧，请在「弹幕源」中勾选，再点击「应用并重启服务」。首次安装默认启用两个新来源。
 
 1. 安装并打开应用，启动弹幕服务。
 2. 点击首页“复制 API 地址”。
@@ -98,7 +101,7 @@ API Token 用于播放器访问；管理 Token 用于管理功能，不应填写
 
 遇到问题或有功能建议，请使用 [Issues 模板](https://github.com/maoxiaoc/LogVar/issues/new/choose)，并移除 Token、Cookie、完整 API 地址和个人信息。个人项目不承诺响应或修复时间。
 
-GitHub Actions 会在 main 更新及 Pull Request 时运行缓存、请求隔离、网络地址和拖拽逻辑的基础测试；这不代替 Android 构建或真机验证。自动检查只使用只读仓库权限，不读取签名密钥，也不发布 APK。Dependabot 安全修复需人工检查、测试后合并，不自动合并。
+GitHub Actions 会在 main 更新及 Pull Request 时运行内嵌 Node.js 18.20.4 启动、弹幕格式转换、缓存、请求隔离、网络地址和拖拽逻辑等测试。自动检查只使用只读仓库权限，不读取签名密钥，也不发布 APK。Dependabot 安全修复需人工检查、测试后合并，不自动合并。
 
 仓库根目录就是 Android 工程：
 
@@ -120,7 +123,7 @@ tests/                                部分功能与资源控制检查
 gradle :app:assembleDebug
 ```
 
-依赖通过 `server/package-lock.json` 安装；`node_modules` 不纳入源码管理。APK 实际加载的是 assets 下的服务代码，修改 `server/` 时需同步对应的内嵌代码。
+依赖通过 `server/package-lock.json` 安装；`node_modules` 不纳入源码管理。Gradle 将 Android 服务代码、精简后的依赖和 `server/forward/hongguo-catalog.json` 一起打包。APK 实际加载的是 assets 下的服务代码，修改 `server/` 时需同步对应的内嵌代码。
 
 构建签名 release 前，在本地创建 `release-signing.properties`：
 

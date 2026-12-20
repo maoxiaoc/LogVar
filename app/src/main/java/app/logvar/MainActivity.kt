@@ -40,7 +40,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -91,6 +90,21 @@ class MainActivity : ComponentActivity() {
     }
   }
   var snapshot by remember { mutableStateOf(ServiceSnapshot.empty()) }
+  var changingService by remember { mutableStateOf<Boolean?>(null) }
+  fun changeService(start: Boolean) {
+    if (changingService != null) return
+    changingService = start
+    scope.launch {
+      try {
+        snapshot = withContext(Dispatchers.IO) { store.setRunning(start); store.snapshot() }
+        snackbar = if (start) AppNotice("服务已启动") else AppNotice("服务已停止", NoticeKind.STOPPED)
+      } catch (e: Exception) {
+        snackbar = AppNotice(e.message ?: "服务操作失败，请重试", NoticeKind.ERROR)
+      } finally {
+        changingService = null
+      }
+    }
+  }
   var shareNetwork by remember { mutableStateOf(ShareNetwork()) }
   val displaySnapshot = snapshot.copy(ip=shareNetwork.ip, networkName=shareNetwork.description)
   LaunchedEffect(context) {
@@ -133,7 +147,7 @@ class MainActivity : ComponentActivity() {
       CompositionLocalProvider(LocalCompactUi provides compact) {
       AnimatedContent(page, transitionSpec = { fadeIn(spring()) togetherWith fadeOut(spring()) }) { screen ->
         when (screen) {
-          Page.HOME -> HomeScreen(displaySnapshot, onSources = { page = Page.SOURCES }, onTools = { page = Page.TOOLS }, onCopy = { copy(context, displaySnapshot.apiUrl) { snackbar = it } }, onStart = { scope.launch { try { snapshot=withContext(Dispatchers.IO) { store.setRunning(true); store.snapshot() }; snackbar=AppNotice("服务已启动") } catch(e:Exception) { snackbar=AppNotice(e.message ?: "启动失败", NoticeKind.ERROR) } } }, onStop = { scope.launch { try { snapshot=withContext(Dispatchers.IO) { store.setRunning(false); store.snapshot() }; snackbar=AppNotice("服务已停止", NoticeKind.STOPPED) } catch(e:Exception) { snackbar=AppNotice(e.message ?: "停止失败", NoticeKind.ERROR) } } }, modifier = Modifier)
+          Page.HOME -> HomeScreen(displaySnapshot, onSources = { page = Page.SOURCES }, onTools = { page = Page.TOOLS }, onCopy = { copy(context, displaySnapshot.apiUrl) { snackbar = it } }, changing = changingService, onStart = { changeService(true) }, onStop = { changeService(false) }, modifier = Modifier)
           Page.SOURCES -> SourcesScreen(store, snapshot, onSnapshot = { snapshot=it }, onSnack = { snackbar=it }, onDetect = { keys -> sourceResults=emptyMap(); sourceDetecting=true; page=Page.SOURCE_RESULTS; scope.launch { try { sourceResults=withContext(Dispatchers.IO) { store.testSources(keys) } } finally { sourceDetecting=false } } }, modifier = Modifier)
           Page.SOURCE_RESULTS -> SourceResultsScreen(sourceResults, sourceDetecting, onBack = onBack, onRedetect = { val keys=snapshot.sources.filter { it.enabled }.map { it.key }; sourceResults=emptyMap(); sourceDetecting=true; scope.launch { try { sourceResults=withContext(Dispatchers.IO) { store.testSources(keys) } } finally { sourceDetecting=false } } }, modifier = Modifier)
           Page.TOOLS -> ToolsScreen(store, displaySnapshot, onBack = onBack, onSnapshot = { snapshot=it }, onSnack = { snackbar=it }, modifier = Modifier)
@@ -157,7 +171,7 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun AppBar(title: String, back: (() -> Unit)? = null, action: (@Composable RowScope.() -> Unit)? = null) { TopAppBar(title={Text(title)}, navigationIcon={ if(back!=null) IconButton(back){Icon(Icons.Rounded.ArrowBack,"返回")} }, actions={ action?.invoke(this) }) }
 
-@Composable private fun HomeScreen(s: ServiceSnapshot, onSources:()->Unit, onTools:()->Unit, onCopy:()->Unit, onStart:()->Unit, onStop:()->Unit, modifier: Modifier) {
+@Composable private fun HomeScreen(s: ServiceSnapshot, changing: Boolean?, onSources:()->Unit, onTools:()->Unit, onCopy:()->Unit, onStart:()->Unit, onStop:()->Unit, modifier: Modifier) {
   var confirmStop by remember { mutableStateOf(false) }
   val status = if(s.running) "服务运行中" else "服务已停止"
   Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -171,7 +185,7 @@ class MainActivity : ComponentActivity() {
 
         Spacer(Modifier.height(8.dp))
         Button(onCopy, Modifier.fillMaxWidth().heightIn(min=actionHeight()), enabled=s.ip.isNotBlank(), shape=RoundedCornerShape(28.dp)) { Icon(Icons.Rounded.ContentCopy,null); Spacer(Modifier.width(8.dp)); Text("复制 API 地址") }
-        Spacer(Modifier.height(10.dp)); Row(Modifier.fillMaxWidth().height(actionHeight()), horizontalArrangement=Arrangement.spacedBy(3.dp)) { OutlinedButton(onStart, Modifier.weight(1f).fillMaxHeight(), enabled=!s.running) { Text("启动服务") }; OutlinedButton({ confirmStop=true }, Modifier.weight(1f).fillMaxHeight(), enabled=s.running) { Text("停止服务") } }
+        Spacer(Modifier.height(10.dp)); Row(Modifier.fillMaxWidth().height(actionHeight()), horizontalArrangement=Arrangement.spacedBy(3.dp)) { OutlinedButton(onStart, Modifier.weight(1f).fillMaxHeight(), enabled=changing == null && !s.running) { Text(if (changing == true) "启动中…" else "启动服务") }; OutlinedButton({ confirmStop=true }, Modifier.weight(1f).fillMaxHeight(), enabled=changing == null && s.running) { Text(if (changing == false) "停止中…" else "停止服务") } }
       } }
       Spacer(Modifier.height(12.dp)); Text("局域网状态", style=MaterialTheme.typography.titleLarge); Spacer(Modifier.height(8.dp))
       Card(modifier=Modifier.fillMaxWidth().heightIn(min=if(LocalCompactUi.current) 0.dp else 124.dp),shape=RoundedCornerShape(24.dp), colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)) { Column(Modifier.padding(if(LocalCompactUi.current) 12.dp else 16.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) { StatusLine("● ${s.networkName}"); StatusLine("● 手机 IP：${s.ip.ifBlank { "暂无" }}"); StatusLine("● 端口 9321 ${if(s.running) "正在监听" else "未监听"}") } }
@@ -236,7 +250,7 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
       Card(modifier=Modifier.fillMaxWidth(), shape=RoundedCornerShape(20.dp), colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(12.dp)) {
           if (results.isEmpty() && detecting) Text("正在检测弹幕来源", modifier=Modifier.fillMaxWidth(), textAlign=androidx.compose.ui.text.style.TextAlign.Center, softWrap=true, maxLines=Int.MAX_VALUE, style=MaterialTheme.typography.bodyMedium, color=MaterialTheme.colorScheme.onSurfaceVariant)
-          results.forEach { (key, value) -> Column(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) { Text("● ${sourceByKey(key).label}", style=MaterialTheme.typography.bodyLarge); Text(value, color=if(value.startsWith("正常")) Color(0xFF198038) else MaterialTheme.colorScheme.error) }; Text("今天 20:30", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant) } }
+          results.forEach { (key, value) -> Column(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween, verticalAlignment=Alignment.CenterVertically) { Text("● ${sourceByKey(key).label}", style=MaterialTheme.typography.bodyLarge); Text(value, color=if(value.startsWith("正常")) Color(0xFF198038) else MaterialTheme.colorScheme.error) } } }
         }
       }
       if (!detecting && results.isNotEmpty()) { Spacer(Modifier.height(16.dp)); Text("检测完成 · ${results.count { it.value.startsWith("正常") }} 个来源正常 · 示例结果", style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -304,6 +318,32 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
 @Composable private fun SettingsScreen(store: ServiceStore, s: ServiceSnapshot, onAbout: () -> Unit, onSnapshot: (ServiceSnapshot) -> Unit, onSnack: (AppNotice) -> Unit, modifier: Modifier) {
   val scope = rememberCoroutineScope { kotlinx.coroutines.CoroutineExceptionHandler { _, error -> onSnack(AppNotice(error.message ?: "操作失败，请重试", NoticeKind.ERROR)) } }; val context = LocalContext.current
   var shown by remember { mutableStateOf(false) }; var foreground by remember { mutableStateOf(store.flag("foreground", true)) }; var boot by remember { mutableStateOf(store.flag("boot", false)) }
+  var history by remember { mutableStateOf<List<String>?>(null) }
+  fun refreshHistory() { scope.launch { history = withContext(Dispatchers.IO) { store.playbackHistory() } } }
+  history?.let { entries ->
+    AlertDialog(onDismissRequest = { history = null },
+      title = { Text("最近弹幕调用记录") },
+      text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("仅保存在本机，最多 12 条。记录包含片名，分享前请检查。", style = MaterialTheme.typography.bodySmall)
+          if (entries.isEmpty()) Text("暂无调用记录")
+          entries.forEach { entry ->
+            HorizontalDivider()
+            Text(entry, style = MaterialTheme.typography.bodyMedium)
+          }
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { scope.launch {
+          withContext(Dispatchers.IO) { store.clearPlaybackHistory() }
+          history = emptyList()
+        } }, enabled = entries.isNotEmpty()) { Text("清空") }
+      },
+      confirmButton = {
+        TextButton(onClick = { refreshHistory() }) { Text("刷新") }
+        TextButton(onClick = { history = null }) { Text("关闭") }
+      })
+  }
   Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) { AppBar("设置"); Column(Modifier.padding(horizontal = 16.dp)) {
     Text("API Token", style = MaterialTheme.typography.titleLarge)
     ExpressiveListItem(if (shown) s.token else "••••••••••••••••••••••••", "点击复制完整 API Token", Icons.Rounded.ContentCopy) { copy(context, s.token, onSnack) }
@@ -313,6 +353,7 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
     Spacer(Modifier.height(if(LocalCompactUi.current) 10.dp else 18.dp)); Text("管理 Token", style = MaterialTheme.typography.titleLarge)
     ExpressiveListItem("••••••••••••••••••••••••", "仅用于管理页面，不填入播放器。", Icons.Rounded.ContentCopy) { copy(context, s.adminToken, onSnack) }
     Spacer(Modifier.height(if(LocalCompactUi.current) 10.dp else 18.dp)); Text("服务行为", style = MaterialTheme.typography.titleLarge)
+    ExpressiveListItem("最近弹幕调用记录", "查看匹配结果、来源和耗时", Icons.Rounded.History) { refreshHistory() }
     SwitchLine("保持前台运行", foreground) { foreground = it; store.setFlag("foreground", it) }
     Text("关闭后离开应用将停止服务；开启后通过常驻通知保持后台服务。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SwitchLine("开机后自动启动", boot) { boot = it; store.setFlag("boot", it) }
@@ -331,7 +372,9 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
 private fun fallbackColors()=lightColorScheme(primary=Color(0xFF0B57D0),onPrimary=Color.White,primaryContainer=Color(0xFFD3E3FD),onPrimaryContainer=Color(0xFF041E49),secondary=Color(0xFF5A5C7C),secondaryContainer=Color(0xFFDCE2F9),onSecondaryContainer=Color(0xFF131C2B),tertiaryContainer=Color(0xFFFFD8EE),onTertiaryContainer=Color(0xFF2E1125),surface=Color(0xFFFAF9FD),surfaceContainerLow=Color(0xFFF3F3FA),surfaceContainer=Color(0xFFEEEDF3),surfaceContainerHigh=Color(0xFFE9E8EF),surfaceContainerHighest=Color(0xFFE3E2E6),onSurface=Color(0xFF1B1B1F),onSurfaceVariant=Color(0xFF44474E),outline=Color(0xFF74777F),outlineVariant=Color(0xFFC4C6D0),inverseSurface=Color(0xFF303034),inverseOnSurface=Color(0xFFF2F0F4),inversePrimary=Color(0xFFA8C7FA),error=Color(0xFFB3261E),onError=Color.White,errorContainer=Color(0xFFF9DEDC),onErrorContainer=Color(0xFF410E0B))
 private fun formatBytes(bytes:Long)=when { bytes < 0 -> "暂时无法读取"; bytes < 1024 -> "$bytes B"; bytes < 1024*1024 -> "${"%.1f".format(bytes/1024.0)} KB"; else -> "${"%.1f".format(bytes/1024.0/1024.0)} MB" }
 private fun copy(context:Context,value:String,done:(AppNotice)->Unit){(context.getSystemService(Context.CLIPBOARD_SERVICE)as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Logvar",value));done(AppNotice("已复制"))}
-private val sourceList=listOf(Source("tencent","腾讯视频","qq","斗罗大陆系列小剧场"),Source("iqiyi","爱奇艺","qiyi","苍兰诀第2季"),Source("bilibili","B站","bilibili1","我的三体第四季"),Source("dandan","弹弹play","dandan","博人传之火影次世代"),Source("imgo","芒果 TV","imgo","大侦探第十一季"),Source("youku","优酷","youku","少年白马醉春风"),Source("renren","人人视频","renren","爱情怎么翻译"),Source("hanjutv","韩剧TV","hanjutv","苦尽柑来遇见你"))
+private val sourceList=listOf(Source("tencent","腾讯视频","qq","斗罗大陆系列小剧场"),Source("iqiyi","爱奇艺","qiyi","苍兰诀第2季"),Source("bilibili","B站","bilibili1","我的三体第四季"),Source("dandan","弹弹play","dandan","博人传之火影次世代"),Source("imgo","芒果 TV","imgo","大侦探第十一季"),Source("youku","优酷","youku","少年白马醉春风"),Source("renren","人人视频","renren","爱情怎么翻译"),Source("hanjutv","韩剧TV","hanjutv","苦尽柑来遇见你"),
+  Source("hongguo","红果短剧","hongguo","与君朝朝赴明月"),
+  Source("hongguomanju","红果漫剧","hongguomanju","全球终考"))
 internal fun sourceByKey(key:String)=sourceList.first{it.key==key}
 private data class SourceState(val key:String,val enabled:Boolean)
 private data class ServiceSnapshot(val running:Boolean,val ip:String,val networkName:String,val token:String,val adminToken:String,val mode:SourceMode,val sources:List<SourceState>,val cache:CacheSizes,val version:String){val apiUrl get()="http://$ip:9321/$token";val maskedApiUrl get()="http://$ip:9321/${token.take(5)}••••••${token.takeLast(4)}";val enabledSources get()=sources.count{it.enabled};companion object{fun empty()=ServiceSnapshot(false,"未连接 Wi-Fi","未连接 Wi-Fi","","",SourceMode.PRIORITY,sourceList.map{SourceState(it.key,false)},CacheSizes(0,0,0),"正在读取")}}
@@ -340,17 +383,12 @@ private class ServiceStore(private val context: Context) {
   private val prefs = context.getSharedPreferences("logvar", Context.MODE_PRIVATE)
 
   @Synchronized fun prepare(): ServiceSnapshot {
-    val marker = File(root, ".asset-revision")
-    val revision = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-    if (marker.readTextSafe() != revision) {
-      copyAssets("nodejs-project", root)
-      marker.writeText(revision)
-    }
+    RuntimeAssets.prepare(context)
     if (!File(root, "control.json").readTextSafe().contains("false")) setRunning(true)
     return snapshot()
   }
   fun snapshot(): ServiceSnapshot {
-    val sourceOrder = env("SOURCE_ORDER").split(',').filter { it.isNotBlank() }
+    val sourceOrder = env("SOURCE_ORDER").split(',').map { when(it) { "hg" -> "hongguo"; "hgmj" -> "hongguomanju"; else -> it } }.filter { it.isNotBlank() }
     val ip = localIp()
     return ServiceSnapshot(ServiceLifecycle.running(), ip, if(ip == "未连接 Wi-Fi") ip else "已连接 Wi-Fi",
       env("TOKEN"), env("ADMIN_TOKEN"), when{env("MAX_DANMU_SOURCE").equals("true",true)->SourceMode.MOST;env("MERGE_SOURCE_PAIRS").isNotBlank()->SourceMode.MERGE;else->SourceMode.PRIORITY},
@@ -380,6 +418,14 @@ private class ServiceStore(private val context: Context) {
   }
   fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
   fun setFlag(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
+  private val playbackFile get() = File(root, ".cache/playback.json")
+  fun playbackHistory(): List<String> {
+    val records = org.json.JSONArray(playbackFile.readTextSafe().ifBlank { "[]" })
+    return List(minOf(12, records.length())) { records.getString(it) }
+  }
+  fun clearPlaybackHistory() {
+    check(!playbackFile.exists() || playbackFile.delete()) { "调用记录清空失败" }
+  }
   fun cache(): CacheSizes {
     val temporary = size(context.cacheDir) + size(context.codeCacheDir)
     val matching = size(File(root, ".cache/bangumi-data-cache.json"))
@@ -442,7 +488,7 @@ private class ServiceStore(private val context: Context) {
   }
   private fun connection(path: String) = (URL("http://127.0.0.1:9321/${env("TOKEN")}$path").openConnection() as HttpURLConnection).apply {
     connectTimeout = 6000
-    readTimeout = 20000
+    readTimeout = if ("checkSource=" in path) 35000 else 20000
   }
   private fun getRetry(path: String): String {
     var last: Exception? = null
@@ -484,16 +530,6 @@ private class ServiceStore(private val context: Context) {
     } finally { connection.disconnect() }
   }
   private fun size(file: File): Long = when { !file.exists() -> 0L; file.isFile -> file.length(); else -> file.listFiles()?.sumOf(::size) ?: 0L }
-  private fun copyAssets(from: String, to: File) {
-    val entries = context.assets.list(from) ?: return
-    if (entries.isEmpty()) {
-      to.parentFile?.mkdirs()
-      context.assets.open(from).use { input -> FileOutputStream(to).use { input.copyTo(it) } }
-    } else {
-      to.mkdirs()
-      entries.forEach { copyAssets("$from/$it", File(to, it)) }
-    }
-  }
 }
 private fun File.readTextSafe(): String = try { readText() } catch (_: Exception) { "" }
 private fun File.readLinesSafe(): List<String> = try { readLines() } catch (_: Exception) { emptyList() }

@@ -21,9 +21,9 @@ export class Envs {
   static RAW_ENV_KEYS = new Set(['AI_MATCH_PROMPT', 'ANIME_TITLE_FILTER', 'AUTO_MATCH_MAPPING_TABLE', 'BLOCKED_WORDS', 'COLOR_POOL', 'CUSTOM_MERGE_RULES', 'DANMU_OFFSET', 'DANMU_PUSH_URL', 'EPISODE_TITLE_FILTER', 'IP_BLACKLIST', 'OTHER_SERVER', 'TITLE_MAPPING_TABLE', 'TITLE_NOISE_FILTER', 'VOD_SERVERS']);
 
   static VOD_ALLOWED_PLATFORMS = ['qiyi', 'bilibili1', 'imgo', 'youku', 'qq', 'migu', 'sohu', 'leshi', 'xigua', 'maiduidui', 'aiyifan']; // vod允许的播放平台
-  static ALLOWED_PLATFORMS = ['qiyi', 'bilibili1', 'imgo', 'youku', 'qq', 'migu', 'renren', 'hanjutv', 'sohu', 'leshi', 'xigua', 'maiduidui', 'aiyifan', 'hongguo', 'dandan', 'bahamut', 'animeko', 'custom']; // 全部源允许的播放平台
-  static ALLOWED_SOURCES = ['360', 'vod', 'tmdb', 'douban', 'tencent', 'youku', 'iqiyi', 'imgo', 'bilibili', 'migu', 'renren', 'hanjutv', 'sohu', 'leshi', 'xigua', 'maiduidui', 'aiyifan', 'hongguo', 'dandan', 'bahamut', 'animeko', 'custom']; // 允许的源
-  static MERGE_ALLOWED_SOURCES = ['tencent', 'youku', 'iqiyi', 'imgo', 'bilibili', 'migu', 'renren', 'hanjutv', 'sohu', 'leshi', 'xigua', 'maiduidui', 'aiyifan', 'hongguo', 'dandan', 'bahamut', 'animeko']; // 允许的源合并
+  static ALLOWED_PLATFORMS = ['qiyi', 'bilibili1', 'imgo', 'youku', 'qq', 'migu', 'renren', 'hanjutv', 'sohu', 'leshi', 'xigua', 'maiduidui', 'aiyifan', 'hongguo', 'hongguomanju', 'dandan', 'bahamut', 'animeko', 'custom']; // 全部源允许的播放平台
+  static ALLOWED_SOURCES = ['360', 'vod', 'tmdb', 'douban', 'tencent', 'youku', 'iqiyi', 'imgo', 'bilibili', 'migu', 'renren', 'hanjutv', 'sohu', 'leshi', 'xigua', 'maiduidui', 'aiyifan', 'hongguo', 'hongguomanju', 'dandan', 'bahamut', 'animeko', 'custom']; // 允许的源
+  static MERGE_ALLOWED_SOURCES = ['tencent', 'youku', 'iqiyi', 'imgo', 'bilibili', 'migu', 'renren', 'hanjutv', 'sohu', 'leshi', 'xigua', 'maiduidui', 'aiyifan', 'hongguo', 'hongguomanju', 'dandan', 'bahamut', 'animeko']; // 允许的源合并
   static DEFAULT_AI_MATCH_PROMPT = `你是一个专业的影视匹配专家，你的的任务是根据用户提供的 JSON 数据，从候选动漫列表中匹配最符合条件的动漫及集数。
 
 输入字段说明：
@@ -222,10 +222,10 @@ export class Envs {
     let sourceOrder = this.get('SOURCE_ORDER', 'douban,360,renren,hanjutv', 'string');
     if (globalThis.process?.env?.LOGVAR_ANDROID === '1' && (this.env?.SOURCE_ORDER === '' || (this.env?.SOURCE_ORDER === undefined && globalThis.process?.env?.SOURCE_ORDER === ''))) sourceOrder = '';
 
-    const orderArr = sourceOrder
+    const orderArr = [...new Set(sourceOrder
       .split(',')
-      .map(s => s.trim())
-      .filter(s => this.ALLOWED_SOURCES.includes(s) && !(globalThis.process?.env?.LOGVAR_ANDROID === '1' && s === 'aiyifan'));
+      .map(s => normalizeSource(s.trim()))
+      .filter(s => this.ALLOWED_SOURCES.includes(s) && !(globalThis.process?.env?.LOGVAR_ANDROID === '1' && s === 'aiyifan')))];
 
     this.accessedEnvVars.set('SOURCE_ORDER', orderArr);
 
@@ -242,7 +242,7 @@ export class Envs {
     
     const orderArr = rawOrder
       .split(',')
-      .map(s => globalThis.process?.env?.LOGVAR_ANDROID === '1' ? s.split('&').map(p => p.trim()).filter(p => p !== 'aiyifan').join('&') : s.trim())
+      .map(s => globalThis.process?.env?.LOGVAR_ANDROID === '1' ? s.split('&').map(p => normalizeSource(p.trim())).filter(p => p !== 'aiyifan').join('&') : s.trim())
       .filter(item => {
         if (!item) return false;
         // 如果包含 &，则分割校验每一部分是否有效
@@ -279,7 +279,7 @@ export class Envs {
         if (!group) return null;
         
         // 按 & 分割，第一个是主源，剩余的是副源列表
-        const parts = group.split('&').map(s => s.trim()).filter(s => s && !(globalThis.process?.env?.LOGVAR_ANDROID === '1' && s === 'aiyifan'));
+        const parts = group.split('&').map(s => s.trim()).filter(s => s && !['hg', 'hgmj', 'hongguo', 'hongguomanju'].includes(s) && !(globalThis.process?.env?.LOGVAR_ANDROID === '1' && s === 'aiyifan'));
         
         // 允许单源配置 (length >= 1)
         if (parts.length < 1) return null;
@@ -806,7 +806,7 @@ export class Envs {
       logLevel: this.get('LOG_LEVEL', 'info', 'string'), // 日志级别配置（默认 info，可选值：error, warn, info）
       searchCacheMinutes: this.get('SEARCH_CACHE_MINUTES', 3, 'number'), // 搜索结果缓存时间配置（分钟，默认 3）
       commentCacheMinutes: this.get('COMMENT_CACHE_MINUTES', 3, 'number'), // 弹幕缓存时间配置（分钟，默认 3）
-      commentCacheMinCount: this.get('COMMENT_CACHE_MIN_COUNT', 100, 'number'), // 弹幕缓存最少条数，低于该值时忽略缓存（默认 100，0 表示关闭）
+      commentCacheMinCount: this.get('COMMENT_CACHE_MIN_COUNT', globalThis.process?.env?.LOGVAR_ANDROID === '1' ? 1 : 100, 'number'), // 弹幕缓存最少条数，低于该值时忽略缓存（默认 100，0 表示关闭）
       hongguoMergeAllEpisodes: this.get('HONGGUO_MERGE_ALL_EPISODES', false, 'boolean'), // 红果短剧是否合并全集弹幕（默认 false）
       nipaplayReplaceDandan: this.get('NIPAPLAY_REPLACE_DANDAN', false, 'boolean'), // NipaPlay 弹弹302关联弹幕替代开关，开启后 dandan 源以 nipaplay 弹弹302关联弹幕替代弹弹原生弹幕
       convertTopBottomToScroll: this.get('CONVERT_TOP_BOTTOM_TO_SCROLL', false, 'boolean'), // 顶部/底部弹幕转换为浮动弹幕配置（默认 false，禁用转换）
@@ -837,4 +837,8 @@ export class Envs {
       envVarConfig: envVarConfig // 环境变量分类和描述映射
     };
   }
+}
+
+function normalizeSource(key) {
+  return key === 'hg' ? 'hongguo' : key === 'hgmj' ? 'hongguomanju' : key;
 }

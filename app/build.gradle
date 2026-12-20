@@ -8,7 +8,35 @@ def signingProperties = new Properties()
 def signingPropertiesFile = rootProject.file('release-signing.properties')
 if (signingPropertiesFile.exists()) signingPropertiesFile.withInputStream { signingProperties.load(it) }
 
+// Stage Android assets separately so local server dependencies stay intact.
+def runtimeRoot = file('src/main/assets/nodejs-project')
+def stageRuntime = tasks.register('stageRuntime', Sync) {
+    from(runtimeRoot) {
+        into 'nodejs-project'
+        exclude 'node_modules/@esbuild/**', 'node_modules/esbuild/**',
+                'node_modules/@electric-sql/**', 'node_modules/drizzle-orm/**',
+                'node_modules/opencc-js/dist/umd/**', 'node_modules/opencc-js/dist/esm/**',
+                'node_modules/zod/src/**', 'node_modules/.bin/**', 'node_modules/.package-lock.json',
+                'node_modules/**/*.map', 'node_modules/**/*.d.ts', 'node_modules/**/*.d.cts',
+                'node_modules/**/*.d.mts', 'node_modules/**/README*', 'node_modules/**/CHANGELOG*',
+                'danmu_api/**/*.test.js'
+    }
+    from('../server/forward/hongguo-catalog.json') { into 'nodejs-project/danmu_api/sources' }
+    into layout.buildDirectory.dir('generated/runtimeAssets')
+    includeEmptyDirs = false
+    inputs.file('../server/package-lock.json')
+    doFirst {
+        def json = new groovy.json.JsonSlurper()
+        def expected = json.parse(file('../server/package-lock.json')).packages['node_modules/zod'].version
+        def actual = json.parse(new File(runtimeRoot, 'node_modules/zod/package.json')).version
+        if (expected != actual) throw new GradleException('Refresh Android dependencies with scripts/prepare-android-assets.ps1')
+    }
+}
+
+tasks.named('preBuild') { dependsOn(stageRuntime) }
+
 android {
+    packaging { jniLibs { useLegacyPackaging = true } }
     namespace 'app.logvar'
     compileSdk 36
     ndkVersion '27.3.13750724'
@@ -16,12 +44,15 @@ android {
         applicationId 'app.logvar'
         minSdk 26
         targetSdk 35
-        versionCode 14
-        versionName '12.0.0-beta'
+        versionCode 17
+        versionName '13.0.0-beta'
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
     }
     externalNativeBuild { cmake { path file('CMakeLists.txt') } }
-    sourceSets { main { jniLibs.srcDirs 'libnode/bin' } }
+    sourceSets { main {
+        jniLibs.srcDirs 'libnode/bin'
+        assets.srcDirs = [layout.buildDirectory.dir('generated/runtimeAssets')]
+    } }
     buildFeatures { compose true; buildConfig true }
     lint { disable 'NullSafeMutableLiveData' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

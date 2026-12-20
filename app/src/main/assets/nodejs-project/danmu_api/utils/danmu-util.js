@@ -691,7 +691,7 @@ function escapeXmlText(str) {
 }
 
 // 根据格式参数返回弹幕数据
-export function formatDanmuResponse(danmuData, queryFormat) {
+export async function formatDanmuResponse(danmuData, queryFormat) {
   // 确定最终使用的格式：查询参数 > 环境变量 > 默认值
   let format = queryFormat || globals.danmuOutputFormat;
   format = format.toLowerCase();
@@ -710,7 +710,13 @@ export function formatDanmuResponse(danmuData, queryFormat) {
     }
   } else if (format === 'json') return jsonResponse(danmuData);
 
-  const converted = convertDanAny(danmuData, format);
+  let converted;
+  try {
+    converted = await convertDanAny(danmuData, format);
+  } catch (error) {
+    log("warn", "[system] [danmu] Conversion failed for " + format);
+    return jsonResponse(danmuData);
+  }
   if (converted?.type === 'json') return jsonResponse(converted.data);
   if (converted?.type === 'xml') return xmlResponse(converted.data);
   if (converted?.type === 'binary') return binResponse(converted.data, converted.filename);

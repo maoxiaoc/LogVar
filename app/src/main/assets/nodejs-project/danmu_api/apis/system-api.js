@@ -211,6 +211,10 @@ export async function handleClearCache(req) {
   try {
     for (const key of effectiveItems) {
       clearActions[key]();
+      if (key === 'searchCache' || key === 'commentCache') {
+        const cache = globals[key];
+        if (cache.size || cache.bytes) throw new Error('缓存未完全清空');
+      }
     }
 
     log("info", `[system] [server] Memory cache cleared successfully`);

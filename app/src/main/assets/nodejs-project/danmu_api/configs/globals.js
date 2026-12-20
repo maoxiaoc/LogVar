@@ -57,9 +57,22 @@ export const Globals = {
    * @param {Object} env 环境对象
    * @returns {Object} 全局配置对象
    */
+  loadRuntimeConfig() {
+    this.envs = Envs.load(this.env);
+    if (!mobile) return;
+    const c = this.envs;
+    const key = JSON.stringify([c.sourceOrderArr, c.platformOrderArr, c.mergeSourcePairs,
+      c.maxDanmuSource, c.blockedWords, c.groupMinute, c.danmuOffset, c.hongguoMergeAllEpisodes]);
+    if (this.runtimeKey && this.runtimeKey !== key) {
+      this.searchCache.clear();
+      this.commentCache.clear();
+    }
+    this.runtimeKey = key;
+  },
+
   init(env = {}) {
     this.env = env;
-    this.envs = Envs.load(this.env);
+    this.loadRuntimeConfig();
     this.originalEnvVars = Object.fromEntries(Envs.getOriginalEnvVars());
     this.accessedEnvVars = Object.fromEntries(Envs.getAccessedEnvVars());
     return this.getConfig();
@@ -70,7 +83,7 @@ export const Globals = {
    * @returns {Object} 全局配置对象
    */
   reInit() {
-    this.envs = Envs.load(this.env);
+    this.loadRuntimeConfig();
     this.originalEnvVars = Object.fromEntries(Envs.getOriginalEnvVars());
     this.accessedEnvVars = Object.fromEntries(Envs.getAccessedEnvVars());
     return this.getConfig();

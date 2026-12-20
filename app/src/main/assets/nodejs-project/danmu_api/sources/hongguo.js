@@ -97,7 +97,7 @@ function parseWebSearchResults(html) {
   try { return JSON.parse(html.slice(i, end + 1)); } catch { return []; }
 }
 
-function parseWebSeriesDetail(html) {
+export function parseWebSeriesDetail(html) {
   const marker = '"seriesDetail":';
   const start = html.indexOf(marker);
   if (start < 0) return null;

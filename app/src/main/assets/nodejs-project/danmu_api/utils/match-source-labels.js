@@ -1,6 +1,6 @@
 import { Envs } from '../configs/envs.js';
 
-const aliases = { qq: 'tencent', qiyi: 'iqiyi', bilibili1: 'bilibili', '韩小圈': 'hanjutv', '极速版': 'hanjutv' };
+const aliases = { hg: 'hongguo', hgmj: 'hongguomanju', qq: 'tencent', qiyi: 'iqiyi', bilibili1: 'bilibili', '韩小圈': 'hanjutv', '极速版': 'hanjutv' };
 const known = new Set([...Envs.MERGE_ALLOWED_SOURCES, ...Object.keys(aliases)]);
 
 // /match has one selected episode. Only label sources present in its returned comments.

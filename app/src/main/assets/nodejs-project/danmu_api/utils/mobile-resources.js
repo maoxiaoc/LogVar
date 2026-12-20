@@ -17,6 +17,7 @@ function weight(value, seen = new WeakSet()) {
 export class ResourceCache extends Map {
   constructor(maxEntries, maxBytes, ttlMs) {
     super();
+    this.generation = 0;
     this.maxEntries = maxEntries;
     this.maxBytes = maxBytes;
     this.ttlMs = ttlMs;
@@ -25,7 +26,8 @@ export class ResourceCache extends Map {
   }
   set(key, value) {
     this.delete(key);
-    const bytes = weight(value);
+    let bytes;
+    try { bytes = weight(value); } catch { return this; }
     if (bytes > this.maxBytes) return this; // Serve large results, but don't retain them.
     while (this.size >= this.maxEntries || this.bytes + bytes > this.maxBytes) {
       this.delete(this.keys().next().value);
@@ -44,6 +46,7 @@ export class ResourceCache extends Map {
     return deleted;
   }
   clear() {
+    this.generation++;
     super.clear();
     this.sizes.clear();
     this.bytes = 0;

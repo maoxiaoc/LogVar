@@ -34,7 +34,7 @@ import LeshiSource from './leshi.js';
 import XiguaSource from './xigua.js';
 import MaiduiduiSource from './maiduidui.js';
 import AiyifanSource from './aiyifan.js';
-import HongguoSource from './hongguo.js';
+import HongguoSource from './hongguo-web.js';
 import AnimekoSource from './animeko.js';
 import OtherSource from './other.js';
 
@@ -82,6 +82,7 @@ const SOURCE_REGISTRY = [
   { key: 'maiduidui', logName: '',        factory: () => new MaiduiduiSource(), deps: [] },
   { key: 'aiyifan',   logName: '',        factory: () => new AiyifanSource(), deps: [] },
   { key: 'hongguo',   logName: '',        factory: () => new HongguoSource(), deps: [] },
+  { key: 'hongguomanju', logName: '', factory: () => new HongguoSource('hongguomanju'), deps: [] },
   { key: 'animeko',   logName: '',        factory: () => new AnimekoSource(), deps: [] },
   { key: 'other',     logName: '',        factory: () => new OtherSource(), deps: [] },
 ];

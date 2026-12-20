@@ -30,21 +30,28 @@ export const danAnyFormats = [
   VodMetadata.type
 ];
 
-const danAnyDb = new UniDB();
-const danAnyUdb = danAnyDb.init();
+// The embedded Node 18 lacks copying array methods used by the adapters.
+for (const [name, method] of [['toSorted', 'sort'], ['toReversed', 'reverse']]) {
+  if (!Array.prototype[name]) Object.defineProperty(Array.prototype, name, {
+    configurable: true, writable: true,
+    value: function (...args) { return Array.from(this)[method](...args); }
+  });
+}
 
-export function convertDanAny(danmuData, format) {
-  const chunk = danAnyUdb.makeChunk({ tmp: true });
-  chunk.import(DdplayAdapter(danmuData));
+export async function convertDanAny(danmuData, format) {
+  if (!danAnyFormats.includes(format)) return null;
+  // A private database avoids cross-request state and the chunk iterator API (Node 22+).
+  const db = new UniDB().init();
+  await db.import(DdplayAdapter(danmuData));
 
-  if (format === VodMetadata.type) return { type: 'json', data: chunk.export(VodTransformer) };
-  if (format === BahaMetadata.type) return { type: 'json', data: chunk.export(BahaTransformer) };
-  if (format === DdplayMetadata.type) return { type: 'json', data: chunk.export(DdplayTransformer) };
-  if (format === BiliXmlMetadata.type) return { type: 'xml', data: chunk.export(BiliXmlTransformerConfigurator()) };
-  if (format === DplayerMetadata.type) return { type: 'json', data: chunk.export(DplayerTransformer) };
-  if (format === DanuniPbMetadata.type) return { type: 'binary', data: chunk.export(DanuniPbTransformer), filename: 'danuni.binpb' };
-  if (format === ArtplayerMetadata.type) return { type: 'json', data: chunk.export(ArtplayerTransformer) };
-  if (format === DanuniJsonMetadata.type) return { type: 'json', data: chunk.export(DanuniJsonTransformerConfigurator()) };
+  if (format === VodMetadata.type) return { type: 'json', data: db.export(VodTransformer) };
+  if (format === BahaMetadata.type) return { type: 'json', data: db.export(BahaTransformer) };
+  if (format === DdplayMetadata.type) return { type: 'json', data: db.export(DdplayTransformer) };
+  if (format === BiliXmlMetadata.type) return { type: 'xml', data: db.export(BiliXmlTransformerConfigurator()) };
+  if (format === DplayerMetadata.type) return { type: 'json', data: db.export(DplayerTransformer) };
+  if (format === DanuniPbMetadata.type) return { type: 'binary', data: db.export(DanuniPbTransformer), filename: 'danuni.binpb' };
+  if (format === ArtplayerMetadata.type) return { type: 'json', data: db.export(ArtplayerTransformer) };
+  if (format === DanuniJsonMetadata.type) return { type: 'json', data: db.export(DanuniJsonTransformerConfigurator()) };
 
   return null;
 }
