@@ -459,19 +459,19 @@ export function extractEpisodeNumberFromTitle(episodeTitle) {
   if (!episodeTitle) return null;
 
   // 匹配格式：第1集、第01集、第1话、第1回等
-  const chineseMatch = episodeTitle.match(/第(\d+)[集话回]/);
+  const chineseMatch = episodeTitle.match(/第\s*(\d+)\s*[集话話回]/);
   if (chineseMatch) {
     return parseInt(chineseMatch[1], 10);
   }
 
   // 匹配格式：EP01、EP1、E01、E1等
-  const epMatch = episodeTitle.match(/[Ee][Pp]?(\d+)/);
+  const epMatch = episodeTitle.match(/(?:^|[^a-z]|s\d+)ep?(\d+)\b/i);
   if (epMatch) {
     return parseInt(epMatch[1], 10);
   }
 
   // 匹配格式：01、1（纯数字，通常在标题开头或结尾）
-  const numberMatch = episodeTitle.match(/(?:^|\s)(\d+)(?:\s|$)/);
+  const numberMatch = episodeTitle.replace(/^【[^】]*】\s*/, "").match(/^(\d{1,3})(?=\s|$|[：:、])/);
   if (numberMatch) {
     return parseInt(numberMatch[1], 10);
   }

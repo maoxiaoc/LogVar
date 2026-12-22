@@ -1,3 +1,4 @@
+import { settleSegments } from '../utils/mobile-resources.js';
 import BaseSource from './base.js';
 import { log } from "../utils/log-util.js";
 import { buildQueryString, httpGet} from "../utils/http-util.js";
@@ -383,7 +384,7 @@ export default class IqiyiSource extends BaseSource {
                   allEpisodes.push({
                     id: tvid,
                     title: title,
-                    order: order !== undefined ? order : allEpisodes.length,
+                    order: order ?? allEpisodes.length + 1,
                     link: pageUrl
                   });
                 }
@@ -798,10 +799,13 @@ export default class IqiyiSource extends BaseSource {
           const links = [];
           for (const ep of eps) {
             const fullUrl = ep.link || `https://www.iqiyi.com/v_${anime.mediaId}.html`;
+            const title = Number.isSafeInteger(Number(ep.order)) && Number(ep.order) > 0
+              ? ep.title.replace(/^第\s*\d+\s*([集话])/, (_, unit) => '第' + ep.order + unit)
+              : ep.title;
             links.push({
               "name": ep.order.toString(),
               "url": fullUrl,
-              "title": `【qiyi】 ${ep.title}`
+              "title": `【qiyi】 ${title}`
             });
           }
 
@@ -841,25 +845,7 @@ export default class IqiyiSource extends BaseSource {
   async getEpisodeDanmu(id) {
     log("info", "[iqiyi] 开始从本地请求爱奇艺弹幕...", id);
 
-    // 获取页面标题
-    let res;
-    try {
-      res = await httpGet(id, {
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-        },
-      });
-    } catch (error) {
-      log("error", "[iqiyi] 请求页面失败:", error);
-      return [];
-    }
-
-    // 使用正则表达式提取 <title> 标签内容
-    const titleMatch = res.data.match(/<title[^>]*>(.*?)<\/title>/i);
-    const title = titleMatch ? titleMatch[1].split("_")[0] : "未知标题";
-    log("info", `[iqiyi] 标题: ${title}`);
-
+    // The segment API uses the video ID directly. Page titles are optional.
     // 获取弹幕分段数据
     const segmentResult = await this.getEpisodeDanmuSegments(id);
     if (!segmentResult || !segmentResult.segmentList || segmentResult.segmentList.length === 0) {
@@ -869,16 +855,10 @@ export default class IqiyiSource extends BaseSource {
     const segmentList = segmentResult.segmentList;
     log("info", `[iqiyi] 弹幕分段数量: ${segmentList.length}`);
 
-    // 创建请求Promise数组
-    const promises = [];
-    for (const segment of segmentList) {
-      promises.push(this.getEpisodeSegmentDanmu(segment));
-    }
-
     // 解析弹幕数据
     let contents = [];
     try {
-      const results = await Promise.allSettled(promises);
+      const results = await settleSegments(segmentList, segment => this.getEpisodeSegmentDanmu(segment));
       const datas = results
         .filter(result => result.status === "fulfilled")
         .map(result => result.value)

@@ -28,6 +28,10 @@ def stageRuntime = tasks.register('stageRuntime', Sync) {
     doFirst {
         def json = new groovy.json.JsonSlurper()
         def expected = json.parse(file('../server/package-lock.json')).packages['node_modules/zod'].version
+        def parser = json.parse(file('../server/package-lock.json')).packages['node_modules/fast-xml-parser'].version
+        if (parser != json.parse(new File(runtimeRoot, 'node_modules/fast-xml-parser/package.json')).version) {
+            throw new GradleException('Refresh fast-xml-parser using scripts/prepare-android-assets.ps1')
+        }
         def actual = json.parse(new File(runtimeRoot, 'node_modules/zod/package.json')).version
         if (expected != actual) throw new GradleException('Refresh Android dependencies with scripts/prepare-android-assets.ps1')
     }
@@ -44,8 +48,8 @@ android {
         applicationId 'app.logvar'
         minSdk 26
         targetSdk 35
-        versionCode 17
-        versionName '13.0.0-beta'
+        versionCode 18
+        versionName '14.0.0-beta'
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
     }
     externalNativeBuild { cmake { path file('CMakeLists.txt') } }

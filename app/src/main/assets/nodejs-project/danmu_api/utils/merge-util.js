@@ -185,7 +185,7 @@ const RegexStore = {
         SEASON_MATCH:        /(?:^|\s)(?:第|S)\s*(\d+)\s*[季S]/i,
         NUM_STRATEGY_A:      /(?:第|s)\s*(\d+)\s*[季s]\s*(?:第|ep|e)\s*(\d+)/i,
         NUM_STRATEGY_B:      /(?:ep|e|vol|episode|chapter|no|part|第)\s*(\d+(\.\d+)?)(?:\s*[话話集])?(?!\s*[季期部])/i,
-        NUM_STRATEGY_C:      /(?:^|\s)(?:第)?(\d+(\.\d+)?)(?:话|集|\s|$)/,
+        NUM_STRATEGY_C:      /(?:^|\s|[》」』）)】])(?:第)?(\d+(\.\d+)?)(?:话|集|\s|$|(?![季期部])[\u4e00-\u9fa5])/,
         DANDAN_IGNORE:       /^[SC]\d+/i,
         MAP_EXCLUDE_KEYWORDS:/(?:^|\s)(?:PV|OP|ED|SP|Special|Drama|OAD|OVA|Opening|Ending|特番|特典|Behind\s+the\s+Scenes|Making|Interview)(?:\s|$|[:：])/i,
         SINK_TITLE_STRICT:   /^(?:S\d+|C\d+|SP\d*|OP\d*|ED\d*|PV\d*|Trailers?|Interview|Making|特番|特典)(?:\s|$|[:：.\-]|\u3000)/i
@@ -1874,6 +1874,12 @@ function getMatchingCustomRule(pAnime, sAnime) {
  * @param {Array}  [baseSecondaries=[]] - 当前组的基础原生副源配置（用于权限沙箱）
  * @returns {Array} 通过筛选的候选对象数组（按分数降序）
  */
+export function dubTrack(title) {
+    const label = String(title).match(/(?:[（(【\[]|\s)(普通[话話]|[国國][语語]|中配|[粤粵][语語]|港配|[台臺]配|日[语語]|日配)(?:配音)?版?(?=[）)】\]]|\s|$)/)?.[1];
+    if (!label) return null;
+    return /^[粤粵港]/.test(label) ? 'yue' : /^[台臺]/.test(label) ? 'tw' : /^日/.test(label) ? 'ja' : 'zh';
+}
+
 export function findSecondaryMatches(primaryAnime, secondaryList, collectionAnimeIds = new Set(), baseSecondaries = []) {
     if (!secondaryList || secondaryList.length === 0) return [];
 
@@ -1884,6 +1890,7 @@ export function findSecondaryMatches(primaryAnime, secondaryList, collectionAnim
     const isPrimaryIgnoredYear = primaryAnime.source === 'hanjutv';
     const primaryDate        = (rawPrimaryTitle.includes('N/A') || isPrimaryIgnoredYear) ? { year: null, month: null } : parseDate(primaryAnime.startDate);
     const primaryCount       = primaryAnime.episodeCount || (primaryAnime.links ? primaryAnime.links.length : 0);
+    const primaryTrack = dubTrack(rawPrimaryTitle);
     const primaryLang        = getLanguageType(rawPrimaryTitle);
     const primaryCleanForZhi = cleanText(primaryTitleForSim);
     const cleanPrimarySim    = cleanTitleForSimilarity(primaryTitleForSim);
@@ -1935,6 +1942,8 @@ export function findSecondaryMatches(primaryAnime, secondaryList, collectionAnim
             continue;
         }
 
+        const secondaryTrack = dubTrack(rawSecTitle);
+        if (primaryTrack && secondaryTrack && primaryTrack !== secondaryTrack) continue;
         const isSecCollection = collectionAnimeIds.has(secAnime.animeId);
         const isAnyCollection = isPrimaryCollection || isSecCollection;
         const isSecIgnoredYear= secAnime.source === 'hanjutv';
@@ -3423,8 +3432,9 @@ export function alignSourceTimelines(results, sourceNames, realIds, minMatchRati
 
         log("info", `[merge][aligntimeline] ${sourceName}:${realIds[idx]} 应用偏移 ${bestOffset}s (获 ${maxCount} 票)`);
 
-        // 将偏移量应用到该源所有弹幕（支持三种时间戳格式的原地修改）
-        parsedCache.forEach(({ danmu, time }) => {
+        // Concurrent downloads may share the input array. Only change this result.
+        results[idx] = parsedCache.map(({ danmu: original, time }) => {
+            const danmu = { ...original };
             const targetTime = Math.max(0, time - bestOffset);
             if (typeof danmu.p === 'string') {
                 danmu.p = danmu.p.replace(/^[^,]+(?=,)/, targetTime.toFixed(2));
@@ -3435,6 +3445,7 @@ export function alignSourceTimelines(results, sourceNames, realIds, minMatchRati
             if (typeof danmu.progress === 'number') {
                 danmu.progress = Math.round(targetTime * 1000);
             }
+            return danmu;
         });
     });
 

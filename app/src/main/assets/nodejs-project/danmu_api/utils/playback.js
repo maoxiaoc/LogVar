@@ -30,6 +30,7 @@ export function report(row) {
     summary, results.join(' · '), [row.mode, row.cache, row.status,
       row.searchMs != null ? '搜索 ' + row.searchMs + ' ms' : '',
       row.downloadMs != null ? '下载 ' + row.downloadMs + ' ms' : '',
+      row.beforeFilter != null ? '过滤去重 ' + row.beforeFilter + ' → ' + row.afterFilter + ' 条' : '',
       row.count != null ? '共 ' + row.count + ' 条' : ''].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
 }
 

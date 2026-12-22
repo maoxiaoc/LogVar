@@ -40,7 +40,11 @@ export function log(level, ...args) {
 
 // 隐藏敏感信息的辅助函数
 function hideSensitiveInfo(message) {
-  let processedMessage = message;
+  if (typeof message !== 'string') return '';
+  let processedMessage = message
+    .replace(/([?&](?:[^&=\s]*(?:token|cookie|auth|password|secret|sign|api_key)[^&=\s]*)=)[^&\s"']*/gi, '$1***')
+    .replace(/("(?:cookie|authorization|token|admin_token|password|api_key)"\s*:\s*")[^"]*/gi, '$1***')
+    .replace(/\b[a-f0-9]{32}\b/gi, '***');
 
   // 从 globals.originalEnvVars 获取被加密的环境变量值并替换
   // 通过比较 globals.originalEnvVars 和 globals.accessedEnvVars 来识别加密变量

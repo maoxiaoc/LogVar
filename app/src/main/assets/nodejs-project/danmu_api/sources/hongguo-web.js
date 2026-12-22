@@ -63,6 +63,43 @@ const formerNames = new Map([
   ['全球死考刚下刑场你让我去考试', '全球终考'],
 ]);
 
+// Unknown works must have an explicit category. Never infer a track from episode count.
+export function publicSeries(payload, query, kind, season) {
+  const rows = Array.isArray(payload) ? payload : payload?.searchList;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap(item => {
+    const data = item?.video_data || {};
+    const id = data.series_id || item?.keyword;
+    const title = data.series_name || data.series_title || item?.name;
+    if (typeof id !== 'string' || !/^\d{18,20}$/.test(id) || typeof title !== 'string') return [];
+    const category = [data.category_name, data.series_type_name, data.genre, item.type_name].join(' ');
+    const source = /漫剧|动态漫|动画/.test(category) ? 'hongguomanju' : /短剧/.test(category) ? 'hongguo' : null;
+    const info = splitTitle(title);
+    return source === kind && info.base === query && (info.season ?? 1) === season ? [id] : [];
+  });
+}
+
+const onlineTitlePattern = (() => {
+  try {
+    return new RegExp('^[\\p{L}\\p{N} ，。!?！？·《》：:（）()\\-]{2,60}$', 'u');
+  } catch {
+    // Embedded Node without ICU still needs to accept Chinese titles.
+    return /^[A-Za-z0-9\u3007\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A\u{20000}-\u{323AF} ，。!?！？·《》：:（）()\-]{2,60}$/u;
+  }
+})();
+const onlineQueries = new Map();
+async function onlineSeries(title) {
+  const key = clean(title);
+  const prior = onlineQueries.get(key);
+  if (prior?.until > Date.now()) return prior.pending;
+  if (onlineQueries.size >= 16) onlineQueries.delete(onlineQueries.keys().next().value);
+  const pending = httpGet(origin + '/api/search/result/?query=' + encodeURIComponent(title) + '&page=1',
+    { headers, timeout: 1800 }).then(({data}) => typeof data === 'string' ? JSON.parse(data) : data)
+    .catch(() => null);
+  onlineQueries.set(key, { pending, until: Date.now() + 30000 });
+  return pending;
+}
+
 async function details(id) {
   const html = await get('/detail?series_id=' + id);
   const info = typeof html === 'string' && parseWebSeriesDetail(html);
@@ -118,6 +155,18 @@ export default class HongguoWeb extends HongguoSource {
     // Filter before limiting requests, even if the newest season appears first.
     const titles = catalog[this.source];
     ids = ids.filter(id => byId || (splitTitle(titles[id]).season ?? 1) === wanted).slice(0, 3);
+    let online = false;
+    if (!ids.length && !byId && globals.redOnline && !globals.sourceCheck &&
+        onlineTitlePattern.test(query)) {
+      const raw = splitTitle(query).base;
+      const name = this.source === 'hongguomanju' ? formerNames.get(raw) || raw : raw;
+      const data = await onlineSeries(query);
+      if (!data) throw new Error('红果在线搜索暂不可用');
+      const other = this.source === 'hongguo' ? 'hongguomanju' : 'hongguo';
+      ids = [...new Set(publicSeries(data, name, this.source, wanted))]
+        .filter(id => !catalog[other][id]).slice(0, 2);
+      online = true;
+    }
     const source = this.source;
     const type = source === 'hongguo' ? '短剧' : '漫剧';
     const results = [];
@@ -128,6 +177,10 @@ export default class HongguoWeb extends HongguoSource {
       const { info, videos } = row;
       const id = info.series_id;
       const season = splitTitle(info.series_name).season ?? 1;
+      if (online) {
+        const base = splitTitle(query).base;
+        if (splitTitle(info.series_name).base !== (formerNames.get(base) || base)) continue;
+      }
       if (wanted != null && season !== wanted) continue;
       const year = info.first_visible_time ? new Date(info.first_visible_time * 1000).getUTCFullYear() : null;
       const links = [];
@@ -140,7 +193,7 @@ export default class HongguoWeb extends HongguoSource {
       if (!links.length) continue;
       if (store?.__searchScope?.closed) return [];
       if (this.currentVideos.size >= 12) this.currentVideos.delete(this.currentVideos.keys().next().value);
-      this.currentVideos.set(id, { videos, season, expires: Date.now() + 600000 });
+      if (videos.length && videos.every(Boolean)) this.currentVideos.set(id, { videos, season, expires: Date.now() + 300000 });
       const item = {
         animeId: convertToAsciiSum(source + id), bangumiId: id,
         animeTitle: info.series_name + (year ? '(' + year + ')' : '') + ' from ' + source,

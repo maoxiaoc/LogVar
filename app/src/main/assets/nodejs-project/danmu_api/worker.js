@@ -1,9 +1,10 @@
-import { Globals, sourceCheckContext } from './configs/globals.js';
+import { playerAddress, publicUrl } from './utils/player-address.js';
+import { Globals, sourceCheckContext, requestContext } from './configs/globals.js';
 import { jsonResponse } from './utils/http-util.js';
 import { recordPlayback } from './utils/playback.js';
 import { acceptsHongguoEpisode } from './sources/hongguo-web.js';
 import { annotateMatchSources } from './utils/match-source-labels.js';
-import { extractAnimeTitle } from './utils/common-util.js';
+import { extractAnimeTitle, extractEpisodeNumberFromTitle } from './utils/common-util.js';
 import { log, formatLogMessage } from './utils/log-util.js'
 import { getFavoriteCachesFromRedis, getRedisCaches, judgeRedisValid } from "./utils/redis-util.js";
 import { resolveAnimeById, cleanupExpiredIPs, findUrlById, getCommentCache, getLocalCaches, judgeLocalCacheValid } from "./utils/cache-util.js";
@@ -69,7 +70,8 @@ async function labelSelection(response, url, preview) {
   const episodes = work.episodes || entry.links.map((link, index) => ({
     episodeId: link.id, episodeTitle: link.title, episodeNumber: index + 1
   }));
-  const episode = episodes.find(ep => Number(ep.episodeTitle?.match(/第\s*(\d+)\s*[集话]/)?.[1] || ep.episodeNumber) === number);
+  const numbered = episodes.some(ep => extractEpisodeNumberFromTitle(ep.episodeTitle) != null);
+  const episode = episodes.find(ep => (numbered ? extractEpisodeNumberFromTitle(ep.episodeTitle) : Number(ep.episodeNumber)) === number);
   if (!episode?.episodeId) return response;
   const match = { animeTitle: work.animeTitle, episodeTitle: episode.episodeTitle, episodeId: episode.episodeId };
   const annotated = await annotateMatchSources(jsonResponse({ isMatched: true, matches: [match] }), preview);
@@ -81,9 +83,13 @@ async function labelSelection(response, url, preview) {
 
 async function handleRequest(req, env, deployPlatform, clientIp) {
   const url = new URL(req.url);
+  const external = process.env.LOGVAR_ANDROID === '1' &&
+    (url.searchParams.has('url') || /\/(?:extcomment|segmentcomment)(?:\/|$)/.test(url.pathname)
+      || /https?:\/\//i.test(url.searchParams.get('keyword') || url.searchParams.get('anime') || ''));
+  if (external && !playerAddress.getStore()) return playerAddress.run(true, () => handleRequest(req, env, deployPlatform, clientIp));
   const action = /\/search\/anime$/.test(url.pathname) ? '搜索' : /\/match$/.test(url.pathname) ? '自动匹配'
     : /\/comment\/\d+$/.test(url.pathname) ? '弹幕下载' : '';
-  const run = () => routeRequest(req, env, deployPlatform, clientIp);
+  const run = () => requestContext.run({ token: '' }, () => routeRequest(req, env, deployPlatform, clientIp));
   return action && !url.searchParams.has('checkSource') ? recordPlayback(action, run) : run();
 }
 
@@ -127,9 +133,6 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
     }
   }
 
-  log("info", `[system] [server] request url: ${JSON.stringify(url)}`);
-  log("info", `[system] [server] request path: ${path}`);
-  log("info", `[system] [server] client ip: ${clientIp}`);
 
   // --- IP 黑名单拦截 ---
   if (globals.ipBlacklist?.length) {
@@ -155,7 +158,7 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
     ? firstPart
     : "";
 
-  globals.currentToken = 
+  requestContext.getStore().token =
     isValidToken ? firstPart :
     isDefaultToken && (firstPart === "87654321" || knownApiPaths.includes(firstPart)) ? 
       (firstPart === "87654321" ? firstPart : "87654321") :
@@ -211,7 +214,9 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
   ];
 
   // 只有当path包含指定接口关键字时才添加到请求记录数组
-  if (targetPaths.some(targetPath => path.includes(targetPath))) {
+  const recordedEndpoint = targetPaths.find(targetPath => path.includes(targetPath));
+  if (recordedEndpoint) {
+    const mobileHistory = process.env.LOGVAR_ANDROID === '1';
     // 更新今日请求计数
     // 从 reqRecords 最后一个元素获取上一个请求的时间
     const lastRecord = globals.reqRecords.length > 0 ? globals.reqRecords[globals.reqRecords.length - 1] : null;
@@ -234,7 +239,7 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
     }
 
     // 处理路径，只保留从/api/v2开始的部分
-    let normalizedPath = req.url;
+    let normalizedPath = mobileHistory ? recordedEndpoint : req.url;
     const apiV2Index = normalizedPath.indexOf('/api/v2');
     if (apiV2Index !== -1) {
       normalizedPath = normalizedPath.substring(apiV2Index);
@@ -242,7 +247,7 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
 
     // 获取请求体JSON（如果是POST/PUT/PATCH请求）
     let requestBody = null;
-    if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+    if (!mobileHistory && ['POST','PUT','PATCH'].includes(method)) {
       try {
         const clonedReq = req.clone();
         const contentType = clonedReq.headers.get('content-type') || '';
@@ -267,7 +272,7 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
       params: requestBody, // 请求体JSON
       timestamp: new Date().toISOString(), // 请求时间
       method: method, // HTTP方法
-      clientIp: clientIp // 客户端IP
+      clientIp: mobileHistory ? '' : clientIp // 客户端IP
     };
 
     globals.reqRecords.push(requestRecord);
@@ -342,6 +347,13 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
   if (path.endsWith("/danmaku/api/v2/fongmi/danmaku")) {
     log("info", `[system] [path fix] Collapsed nested danmaku path: "${path}" -> "/danmaku"`);
     path = "/danmaku";
+  }
+
+  // Keep player credentials separate from local administration.
+  if (process.env.LOGVAR_ANDROID === '1' &&
+      /^\/api\/(?:cache|env|logs|deploy|cookie|ai|debug|reqrecords)(?:\/|$)/.test(path) &&
+      (!globals.adminToken || explicitToken !== globals.adminToken)) {
+    return jsonResponse({ success: false, errorMessage: '需要管理 Token' }, 403);
   }
 
   // GET /api/config - 获取配置信息 (需要 token)
@@ -496,6 +508,7 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
 
     // 如果有url参数，则通过URL获取弹幕
     if (videoUrl) {
+      if (process.env.LOGVAR_ANDROID === '1' && !publicUrl(videoUrl)) return jsonResponse({success:false, errorMessage:'无效的公开链接'},400);
       // 先检查缓存
       const cachedComments = getCommentCache(resolveCommentCacheKey(videoUrl));
       if (cachedComments !== null) {
@@ -614,7 +627,8 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
     try {
       const queryFormat = url.searchParams.get('format');
       // 从请求体获取segment数据
-      const requestBody = await req.json();
+      const requestBody = await req.json().catch(() => null);
+      if (!requestBody?.url) return jsonResponse({ success: false, errorMessage: "无效分段" }, 400);
       let segment;
 
       // 尝试解析JSON
@@ -628,6 +642,8 @@ async function routeRequest(req, env, deployPlatform, clientIp) {
         );
       }
 
+      if (process.env.LOGVAR_ANDROID === '1' && /^https?:/i.test(segment.url) && !publicUrl(segment.url))
+        return jsonResponse({success:false, errorMessage:'无效的分段链接'},400);
       // 通过URL和平台获取分段弹幕
       return getSegmentComment(segment, queryFormat);
     } catch (error) {

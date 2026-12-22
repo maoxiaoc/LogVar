@@ -36,7 +36,7 @@ jobs:
           node --test tests/aiyifan-app.mjs
           node --test tests/proxy-forwarding.mjs
           node --test tests/iqiyi-local-decode.mjs
-          node --test tests/android-disabled-source.mjs tests/android-beta13.mjs tests/android-startup.mjs
+          node --test tests/android-disabled-source.mjs tests/android-beta13.mjs tests/android-beta14.mjs tests/android-startup.mjs
           node --test tests/search-deadline.mjs
           node --test tests/tencent-no-page.mjs
           node --test tests/comment-deadline.mjs tests/comment-deadline-integration.mjs tests/single-comment-deadline.mjs tests/comment-visible-deadline.mjs
@@ -60,4 +60,4 @@ jobs:
           node-version: '18.20.4'
           package-manager-cache: false
       - name: Android 内嵌 Node 版本启动与弹幕格式
-        run: node --test tests/android-startup.mjs tests/android-formats.mjs
+        run: node --test tests/android-startup.mjs tests/android-formats.mjs tests/android-beta14.mjs

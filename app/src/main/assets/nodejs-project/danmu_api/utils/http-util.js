@@ -1,3 +1,4 @@
+import { fetchForPlayer } from './player-address.js';
 import { globals } from '../configs/globals.js';
 import { log } from './log-util.js'
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -141,7 +142,7 @@ export async function httpGet(url, options = {}) {
       // 兼容iOS巨魔或旧版Node：使用node-fetch替代内置fetch
       let response;
       if (shouldUseNodeFetch()) {
-        const fetch = (await import('node-fetch')).default;
+        const fetch = fetchForPlayer;
         response = await fetch(url, {
           method: 'GET',
           headers: {
@@ -379,7 +380,7 @@ export async function httpPost(url, body, options = {}) {
       // 兼容iOS巨魔或旧版Node：使用node-fetch替代内置fetch
       let response;
       if (shouldUseNodeFetch()) {
-        const fetch = (await import('node-fetch')).default;
+        const fetch = fetchForPlayer;
         response = await fetch(url, { ...fetchOptions, agent: nodeFetchAgent });
       } else {
         // 现代浏览器环境
@@ -502,7 +503,7 @@ async function httpRequestMethod(method, url, body, options = {}) {
     // 兼容iOS巨魔或旧版Node：使用node-fetch替代内置fetch
     let response;
     if (shouldUseNodeFetch()) {
-      const fetch = (await import('node-fetch')).default;
+      const fetch = fetchForPlayer;
       response = await fetch(url, { ...fetchOptions, agent: nodeFetchAgent });
     } else {
       response = await fetch(url, fetchOptions);
@@ -769,7 +770,7 @@ export async function httpGetWithStreamCheck(url, options = {}, checkCallback) {
     // 兼容iOS巨魔或旧版Node：使用node-fetch替代内置fetch
     let response;
     if (shouldUseNodeFetch()) {
-      const fetch = (await import('node-fetch')).default;
+      const fetch = fetchForPlayer;
       response = await fetch(url, {
         method: 'GET',
         headers: headers,

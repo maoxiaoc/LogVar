@@ -25,13 +25,25 @@ export function groupDanmusByMinute(filteredDanmus, n, isMultiSource = false) {
     }));
   }
 
+  // Adjacent sources can round the same timestamp to adjacent centiseconds.
+  // Anchor each cluster to its first point so that 0, 10, 20 ms never all merge.
+  const timestamp = d => d.t ?? parseFloat(d.p.split(',')[0]);
+  const anchors = new Map();
+  if (n === 0) filteredDanmus = [...filteredDanmus].sort((a, b) => timestamp(a) - timestamp(b));
+
   // 按 n 分钟分组
   const groupedByTime = filteredDanmus.reduce((acc, danmu) => {
     // 获取时间：优先使用 t 字段，如果没有则使用 p 的第一个值
     const time = danmu.t !== undefined ? danmu.t : parseFloat(danmu.p.split(',')[0]);
 
-    // 确定分组键：n=0时使用精确时间(保留2位小数)，否则使用分钟索引
-    const groupKey = n === 0 ? time.toFixed(2) : Math.floor(time / (n * 60));
+    // 分钟分组关闭时只允许同一句弹幕在 10ms 内合并。
+    let groupKey = n === 0 ? time : Math.floor(time / (n * 60));
+    if (n === 0) {
+      const message = danmu.m.trim();
+      const first = anchors.get(message);
+      if (first == null || time - first > 0.010000001) anchors.set(message, time);
+      groupKey = anchors.get(message);
+    }
 
     // 初始化分组
     if (!acc[groupKey]) {
@@ -82,7 +94,7 @@ export function groupDanmusByMinute(filteredDanmus, n, isMultiSource = false) {
         }
       }
       return acc;
-    }, {});
+    }, Object.create(null));
 
     // 转换为结果格式
     return Object.keys(groupedByMessage).map(message => {

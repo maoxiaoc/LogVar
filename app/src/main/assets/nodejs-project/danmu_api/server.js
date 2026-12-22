@@ -318,24 +318,10 @@ function createServer() {
       const scheme = resolvePublicRequestProtocol(req);
       const fullUrl = `${scheme}://${req.headers.host}${req.url}`;
 
-      // 获取请求客户端的ip，兼容反向代理场景
-      let clientIp = 'unknown';
-      
-      // 优先级：X-Forwarded-For > X-Real-IP > 直接连接IP
-      const forwardedFor = req.headers['x-forwarded-for'];
-      if (forwardedFor) {
-        // X-Forwarded-For 可能包含多个IP（代理链），第一个是真实客户端IP
-        clientIp = forwardedFor.split(',')[0].trim();
-        console.log(`[server] Using X-Forwarded-For IP: ${clientIp}`);
-      } else if (req.headers['x-real-ip']) {
-        clientIp = req.headers['x-real-ip'];
-        console.log(`[server] Using X-Real-IP: ${clientIp}`);
-      } else {
-        // req.connection 在新版 Node 已废弃，改用 req.socket
-        clientIp = req.socket.remoteAddress || 'unknown';
-        console.log(`[server] Using direct connection IP: ${clientIp}`);
-      }
-      
+      // Android receives LAN connections directly.
+      const forwarded = process.env.LOGVAR_ANDROID !== '1' && (req.headers['x-forwarded-for'] || req.headers['x-real-ip']);
+      let clientIp = forwarded ? forwarded.split(',')[0].trim() : req.socket.remoteAddress || 'unknown';
+
       // 清理IPv6前缀（如果存在）
       if (clientIp && clientIp.startsWith('::ffff:')) {
         clientIp = clientIp.substring(7);
@@ -443,7 +429,7 @@ function createProxyServer() {
         }
       }
       const targetUrl = queryObject.url;
-      console.log('[Proxy Server] Target URL:', targetUrl);
+      if (!URL.canParse(targetUrl) || !/^https?:\/\//i.test(targetUrl)) { res.writeHead(400).end(); return; }
       
       const originalUrlObj = new URL(targetUrl);
       let options = {
@@ -539,12 +525,17 @@ async function startServer() {
     });
   }
 
-  // 启动5321端口的代理服务
-  proxyServer = createProxyServer();
-  const proxyBinding = await listenOnAllInterfaces(proxyServer, 5321, {
-    serviceName: 'proxy server'
-  });
-  console.log(`Proxy server running on http://${formatHostForUrl(proxyBinding.address)}:${proxyBinding.port}`);
+  // Only the embedded client uses the local forwarder. Never expose it to LAN clients.
+  if (process.env.LOGVAR_ANDROID !== '1') {
+    proxyServer = createProxyServer();
+    await listenOnAllInterfaces(proxyServer, 5321, { serviceName: 'proxy server' });
+  } else if ((process.env.PROXY_URL || '').split(',').some(entry => /^https?:/.test(entry.trim()))) {
+    proxyServer = createProxyServer();
+    await new Promise((resolve, reject) => {
+      proxyServer.once('error', reject);
+      proxyServer.listen({ host: '127.0.0.1', port: 5321 }, resolve);
+    });
+  }
 
   // 异步初始化 Bangumi Data 缓存
   setTimeout(() => initBangumiData('node', true).catch(console.error), 1000);

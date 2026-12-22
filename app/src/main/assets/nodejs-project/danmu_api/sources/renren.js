@@ -821,7 +821,8 @@ export default class RenrenSource extends BaseSource {
 
       // 4. 检测分集数据完整性，过滤“即将开播”
       if (!resData.data || !resData.data.episodeList || resData.data.episodeList.length === 0) {
-        if (resData.data?.dramaInfo?.playStatus?.includes("即将开播")) {
+        if (resData.data?.dramaInfo?.serialStatus === 'NOT_BROADCAST' ||
+            resData.data?.dramaInfo?.playStatus?.includes("即将开播")) {
             log("info", `[renren] TV详情接口提示'即将开播' (ID=${dramaId})，视为空结果`);
             if (!resData.data.episodeList) resData.data.episodeList = [];
             return resData.data; 
@@ -897,7 +898,8 @@ export default class RenrenSource extends BaseSource {
 
       // 4. 检测分集数据完整性，过滤“即将开播”
       if (!resData.data || !resData.data.episodeList || resData.data.episodeList.length === 0) {
-        if (resData.data?.dramaInfo?.playStatus?.includes("即将开播")) {
+        if (resData.data?.dramaInfo?.serialStatus === 'NOT_BROADCAST' ||
+            resData.data?.dramaInfo?.playStatus?.includes("即将开播")) {
             log("info", `[renren] 详情接口提示'即将开播' (${targetHost}) (ID=${dramaId})，视为空结果`);
             if (!resData.data.episodeList) resData.data.episodeList = [];
             return resData.data;

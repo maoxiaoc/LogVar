@@ -710,8 +710,11 @@ export default class BilibiliSource extends BaseSource {
                 };
              });
 
-             // 依据底层数据主键 ep_id 进行时间序列升序排列
-             links.sort((a, b) => a._id - b._id);
+             // ep_id can run backwards. Preserve the supplied order for mixed specials.
+             if (links.every(link => extractEpisodeNumberFromTitle(link.title) != null)) {
+               links.sort((a, b) => extractEpisodeNumberFromTitle(a.title) - extractEpisodeNumberFromTitle(b.title));
+               links.forEach((link, index) => { link.name = String(index + 1); });
+             }
           }
 
           if (links.length === 0) return;

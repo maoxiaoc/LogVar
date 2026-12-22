@@ -1,5 +1,6 @@
 import { Envs } from './envs.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
+export const requestContext = new AsyncLocalStorage();
 export const sourceCheckContext = new AsyncLocalStorage();
 import { ResourceCache } from '../utils/mobile-resources.js';
 
@@ -62,7 +63,7 @@ export const Globals = {
     if (!mobile) return;
     const c = this.envs;
     const key = JSON.stringify([c.sourceOrderArr, c.platformOrderArr, c.mergeSourcePairs,
-      c.maxDanmuSource, c.blockedWords, c.groupMinute, c.danmuOffset, c.hongguoMergeAllEpisodes]);
+      c.maxDanmuSource, c.redOnline, c.titleSources, c.blockedWords, c.groupMinute, c.danmuOffset, c.hongguoMergeAllEpisodes]);
     if (this.runtimeKey && this.runtimeKey !== key) {
       this.searchCache.clear();
       this.commentCache.clear();
@@ -181,6 +182,7 @@ export const Globals = {
     const self = this;
     this._configProxy = new Proxy({}, {
       get(target, prop) {
+        if (prop === 'currentToken' && requestContext.getStore()) return requestContext.getStore().token;
         const overrides = sourceCheckContext.getStore();
         if (overrides && Object.hasOwn(overrides, prop)) return overrides[prop];
         // 优先返回 envs 中的属性（保持原有的平铺效果）

@@ -304,12 +304,14 @@ export default class YoukuSource extends BaseSource {
 
     // 格式化分集标题
     const formattedEpisodes = filteredEpisodes.map((ep, index) => {
-      const episodeIndex = index + 1;
+      const seq = Number(ep.seq);
+      const episodeIndex = Number.isSafeInteger(seq) && seq > 0 ? seq : index + 1;
       const title = this._formatEpisodeTitle(ep, episodeIndex, mediaType);
+      const numbered = mediaType !== 'movie' && mediaType !== 'variety' && Number.isSafeInteger(seq) && seq > 0;
 
       return {
         vid: ep.id,
-        title: title,
+        title: numbered ? title.replace(/^第\d+集/, '第' + seq + '集') : title,
         episodeIndex: episodeIndex,
         link: ep.link
       };

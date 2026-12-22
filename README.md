@@ -2,13 +2,13 @@
 
 弹幕获取与多来源合并工具，提供 **Android 弹幕 API 服务**和 **Forward / Rex 通用弹幕模块**。
 
-Android 当前版本为 **[测试版 13.0.0（13.0.0-beta）](https://github.com/maoxiaoc/LogVar/releases/tag/v13.0.0-beta)**。新增红果短剧、红果漫剧和最近弹幕调用记录，安装包缩小至 21.65 MB。服务随应用在手机本地运行，无需 Termux 或单独部署服务器。详见 [更新记录](CHANGELOG.md)。
+Android 当前版本为 **[测试版 14.0.0（14.0.0-beta）](https://github.com/maoxiaoc/LogVar/releases/tag/v14.0.0-beta)**。修复服务启动超时和缺集时匹配到其他集数的问题，支持按剧名指定首选弹幕来源。服务随应用在手机本地运行，无需 Termux 或单独部署服务器。详见 [更新记录](CHANGELOG.md)。
 
 ## 适用范围：选择哪一种？
 
 | 形式 | 适用播放器 / 环境 | 是否需要其他设备运行服务 |
 | --- | --- | --- |
-| Android APP（测试版 13.0.0） | 支持填写兼容自定义弹幕 API 地址的播放器；服务运行于 Android 手机，可供本机或同一局域网设备访问 | 需要 Android 手机运行服务 |
+| Android APP（测试版 14.0.0） | 支持填写兼容自定义弹幕 API 地址的播放器；服务运行于 Android 手机，可供本机或同一局域网设备访问 | 需要 Android 手机运行服务 |
 | 通用模块（1.2.0） | **Forward / Rex 播放器**中支持 JavaScript 弹幕模块的版本，面向 Apple TV / tvOS 使用场景 | 不需要 Android APP、电脑或 NAS 常驻 |
 
 从 1.0.10 起，Forward 和 Rex 导入同一份 JS 文件。模块在播放器内部执行，不是独立 tvOS 应用或后台 HTTP 服务器；不适用于只接受弹幕 API 地址而不支持这类脚本的其他播放器。其他客户端平台未逐一验证，不据此宣称全部兼容。
@@ -75,17 +75,17 @@ Android 当前版本为 **[测试版 13.0.0（13.0.0-beta）](https://github.com
 弹幕源的实际可用性会受平台接口、网络、地区与访问限制影响；一次检测成功不代表持续可用，零条弹幕也不一定表示接口失效。
 ## 下载与使用
 
-从 [测试版 13.0.0 发布页](https://github.com/maoxiaoc/LogVar/releases/tag/v13.0.0-beta) 下载 APK 和 SHA256SUMS.txt。历史版本见 [Releases](https://github.com/maoxiaoc/LogVar/releases)。
+从 [测试版 14.0.0 发布页](https://github.com/maoxiaoc/LogVar/releases/tag/v14.0.0-beta) 下载 APK 和 SHA256SUMS.txt。历史版本见 [Releases](https://github.com/maoxiaoc/LogVar/releases)。
 
 | 安装包 | 适用设备 |
 | --- | --- |
-| [Logvar-13.0.0-beta-arm64-v8a.apk](https://github.com/maoxiaoc/LogVar/releases/download/v13.0.0-beta/Logvar-13.0.0-beta-arm64-v8a.apk)（21.65 MB） | 支持 64 位 ARM 应用的 Android 手机 |
+| [Logvar-14.0.0-beta-arm64-v8a.apk](https://github.com/maoxiaoc/LogVar/releases/download/v14.0.0-beta/Logvar-14.0.0-beta-arm64-v8a.apk)（21.83 MB） | 支持 64 位 ARM 应用的 Android 手机 |
 
 最低支持 Android 8.0（API 26）。本次仅提供 arm64-v8a，不提供 32 位 ARM、x86_64 或通用安装包。
 
-本次沿用原签名，versionCode 为 17，可从维护者签名的 arm64-v8a 旧版覆盖升级并保留应用数据。旧架构包仍保留在 6.0.0 Release 中。同签名不代表可以直接降级，Android 仍会检查内部版本号。
+本次沿用原签名，versionCode 为 18，可从维护者签名的 arm64-v8a 旧版覆盖升级并保留应用数据。旧架构包仍保留在 6.0.0 Release 中。同签名不代表可以直接降级，Android 仍会检查内部版本号。
 
-**升级提示** 覆盖安装会保留原有来源设置。如需使用红果短剧和红果漫剧，请在「弹幕源」中勾选，再点击「应用并重启服务」。首次安装默认启用两个新来源。
+**升级提示** 覆盖安装会保留原有来源设置。可在「弹幕策略」中按剧名设置首选来源，保存后点击「应用策略」。红果在线补搜为默认关闭的实验选项。
 
 1. 安装并打开应用，启动弹幕服务。
 2. 点击首页“复制 API 地址”。

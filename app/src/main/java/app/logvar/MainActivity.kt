@@ -201,12 +201,14 @@ class MainActivity : ComponentActivity() {
   var order by remember { mutableStateOf(initial.sources.map { it.key }) }
   var enabled by remember { mutableStateOf(initial.sources.filter { it.enabled }.map { it.key }.toSet()) }
   var mode by remember { mutableStateOf(initial.mode) }
+  var redOnline by remember { mutableStateOf(initial.redOnline) }
+  var picks by remember { mutableStateOf(initial.picks) }
   var strategyOpen by remember { mutableStateOf(false) }
-  val changed=order!=initial.sources.map { it.key } || enabled!=initial.sources.filter { it.enabled }.map { it.key }.toSet() || mode!=initial.mode
-  fun applySettings(after:()->Unit={}) { scope.launch { onSnack(AppNotice("正在应用设置并重新启动服务", NoticeKind.INFO));withContext(Dispatchers.IO){store.saveSources(order,enabled,mode)};onSnapshot(withContext(Dispatchers.IO){store.snapshot()});onSnack(AppNotice("服务已启动"));after() } }
+  val changed=order!=initial.sources.map { it.key } || enabled!=initial.sources.filter { it.enabled }.map { it.key }.toSet() || mode!=initial.mode || picks!=initial.picks || redOnline!=initial.redOnline
+  fun applySettings(after:()->Unit={}) { scope.launch { onSnack(AppNotice("正在应用设置并重新启动服务", NoticeKind.INFO));withContext(Dispatchers.IO){store.saveSources(order,enabled,mode,picks,redOnline)};onSnapshot(withContext(Dispatchers.IO){store.snapshot()});onSnack(AppNotice("服务已启动"));after() } }
   if(strategyOpen) {
     BackHandler { strategyOpen=false }
-    SourceStrategyScreen(mode,{mode=it},{onDetect(order.filter { it in enabled })},{applySettings { strategyOpen=false }},{strategyOpen=false},modifier)
+    SourceStrategyScreen(mode,{mode=it},picks,enabled,{picks=it},redOnline,{redOnline=it},{onDetect(order.filter { it in enabled })},{applySettings { strategyOpen=false }},{strategyOpen=false},modifier)
     return
   }
   Column(modifier.fillMaxSize()) {
@@ -227,15 +229,52 @@ class MainActivity : ComponentActivity() {
 
 private val SourceMode.label get()=when(this){SourceMode.PRIORITY->"按优先级选择";SourceMode.MERGE->"合并全部来源";SourceMode.MOST->"仅保留弹幕最多的来源"}
 private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用第一个成功匹配的来源";SourceMode.MERGE->"合并多个匹配来源的弹幕";SourceMode.MOST->"比较数量，只显示最多的一组"}
-@Composable private fun SourceStrategyScreen(mode:SourceMode,onMode:(SourceMode)->Unit,onDetect:()->Unit,onApply:()->Unit,onBack:()->Unit,modifier:Modifier){
+@Composable private fun SourceStrategyScreen(mode:SourceMode,onMode:(SourceMode)->Unit,picks:Map<String,String>,enabled:Set<String>,onPicks:(Map<String,String>)->Unit,redOnline:Boolean,onRedOnline:(Boolean)->Unit,onDetect:()->Unit,onApply:()->Unit,onBack:()->Unit,modifier:Modifier){
   Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())){AppBar("弹幕策略",onBack);Column(Modifier.padding(horizontal=16.dp)){
     Text("多源结果怎么显示？",style=MaterialTheme.typography.titleLarge);Spacer(Modifier.height(10.dp))
     Card(shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceContainerLow)){Column{SourceMode.entries.forEach{item->Row(Modifier.fillMaxWidth().clickable{onMode(item)}.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){RadioButton(mode==item,{onMode(item)});Column(Modifier.padding(start=4.dp)){Text(item.label,style=MaterialTheme.typography.bodyLarge);Text(item.description,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}}}}}
     Spacer(Modifier.height(16.dp));Card(modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)){Column(Modifier.padding(16.dp)){Text("当前选择",style=MaterialTheme.typography.titleMedium);Text(if(mode==SourceMode.MOST)"只显示弹幕最多的来源" else mode.description,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
     Spacer(Modifier.height(20.dp));Text("来源检测",style=MaterialTheme.typography.titleMedium);Text("验证搜索、分集读取和弹幕下载",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Spacer(Modifier.height(8.dp))
     FilledTonalButton(onDetect,Modifier.fillMaxWidth().heightIn(min=actionHeight()),shape=RoundedCornerShape(28.dp)){Icon(Icons.Rounded.NetworkCheck,null);Spacer(Modifier.width(8.dp));Text("检测已启用来源")}
+    if ("hongguo" in enabled || "hongguomanju" in enabled) {
+      Spacer(Modifier.height(12.dp))
+      SwitchLine("红果在线补搜（实验）", redOnline, onRedOnline)
+      Text("本地目录未匹配时将片名发给红果。网络受限或分类不明时可能没有结果。", style=MaterialTheme.typography.bodySmall)
+    }
+    TitleSourcePicker(picks, enabled, onPicks)
     Spacer(Modifier.height(16.dp));Button(onApply,Modifier.fillMaxWidth().heightIn(min=actionHeight()),shape=RoundedCornerShape(28.dp)){Icon(Icons.Rounded.Check,null);Spacer(Modifier.width(8.dp));Text("应用策略")};Spacer(Modifier.height(16.dp))
   }}
+}
+
+@Composable private fun TitleSourcePicker(picks: Map<String,String>, enabled: Set<String>, onChange: (Map<String,String>)->Unit) {
+  var open by remember { mutableStateOf(false) }
+  var title by remember { mutableStateOf("") }
+  var selected by remember { mutableStateOf("") }
+  Spacer(Modifier.height(16.dp))
+  Text("按剧名优先选择来源", style=MaterialTheme.typography.titleMedium)
+  Text("仅影响自动匹配。来源停用或缺集时沿用全局策略。修改后请应用策略。", style=MaterialTheme.typography.bodySmall)
+  picks.forEach { (name, key) ->
+    Row(verticalAlignment=Alignment.CenterVertically) {
+      Text(name + " · " + sourceByKey(key).label + if (key in enabled) "" else "（已停用）", Modifier.weight(1f))
+      TextButton({ onChange(picks - name) }) { Text("删除") }
+    }
+  }
+  TextButton({ title = ""; selected = ""; open = true }, enabled=enabled.isNotEmpty()) { Text("添加剧名") }
+  if (open) AlertDialog(
+    onDismissRequest={open=false}, title={Text("指定首选来源")},
+    text={ Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())) {
+      OutlinedTextField(title, { if (it.length <= 100) title=it }, singleLine=true, label={Text("完整剧名，不含季号")})
+      sourceList.filter { it.key in enabled }.forEach { source ->
+        Row(Modifier.fillMaxWidth().clickable { selected=source.key }.padding(vertical=10.dp), verticalAlignment=Alignment.CenterVertically) {
+          RadioButton(selected==source.key, null)
+          Spacer(Modifier.width(12.dp))
+          Text(source.label)
+        }
+      }
+    }},
+    confirmButton={TextButton({ onChange(picks + (title.trim() to selected)); open=false },enabled=title.isNotBlank() && selected in enabled) {Text("确定")}},
+    dismissButton={TextButton({open=false}) {Text("取消")}}
+  )
 }
 
 @Composable private fun SourceResultsScreen(results: Map<String,String>, detecting: Boolean, onBack:()->Unit, onRedetect:()->Unit, modifier: Modifier) {
@@ -377,7 +416,7 @@ private val sourceList=listOf(Source("tencent","腾讯视频","qq","斗罗大陆
   Source("hongguomanju","红果漫剧","hongguomanju","全球终考"))
 internal fun sourceByKey(key:String)=sourceList.first{it.key==key}
 private data class SourceState(val key:String,val enabled:Boolean)
-private data class ServiceSnapshot(val running:Boolean,val ip:String,val networkName:String,val token:String,val adminToken:String,val mode:SourceMode,val sources:List<SourceState>,val cache:CacheSizes,val version:String){val apiUrl get()="http://$ip:9321/$token";val maskedApiUrl get()="http://$ip:9321/${token.take(5)}••••••${token.takeLast(4)}";val enabledSources get()=sources.count{it.enabled};companion object{fun empty()=ServiceSnapshot(false,"未连接 Wi-Fi","未连接 Wi-Fi","","",SourceMode.PRIORITY,sourceList.map{SourceState(it.key,false)},CacheSizes(0,0,0),"正在读取")}}
+private data class ServiceSnapshot(val running:Boolean,val ip:String,val networkName:String,val token:String,val adminToken:String,val mode:SourceMode,val sources:List<SourceState>,val cache:CacheSizes,val version:String,val picks:Map<String,String> = emptyMap(),val redOnline:Boolean=false){val apiUrl get()="http://$ip:9321/$token";val maskedApiUrl get()="http://$ip:9321/${token.take(5)}••••••${token.takeLast(4)}";val enabledSources get()=sources.count{it.enabled};companion object{fun empty()=ServiceSnapshot(false,"未连接 Wi-Fi","未连接 Wi-Fi","","",SourceMode.PRIORITY,sourceList.map{SourceState(it.key,false)},CacheSizes(0,0,0),"正在读取")}}
 private class ServiceStore(private val context: Context) {
   private val root = File(context.filesDir, "nodejs-project")
   private val prefs = context.getSharedPreferences("logvar", Context.MODE_PRIVATE)
@@ -394,19 +433,27 @@ private class ServiceStore(private val context: Context) {
       env("TOKEN"), env("ADMIN_TOKEN"), when{env("MAX_DANMU_SOURCE").equals("true",true)->SourceMode.MOST;env("MERGE_SOURCE_PAIRS").isNotBlank()->SourceMode.MERGE;else->SourceMode.PRIORITY},
       (prefs.getString("source_order", null)?.split(',') ?: sourceOrder).plus(sourceList.map { it.key })
         .distinct().filter { key -> sourceList.any { it.key == key } }.map { SourceState(it, it in sourceOrder) },
-      cache(), File(root, "danmu_api/configs/globals.js").readLinesSafe().firstOrNull { it.contains("VERSION:") }?.substringAfter("VERSION:")?.substringBefore(',')?.trim()?.trim('\'') ?: "未读取")
+      cache(), File(root, "danmu_api/configs/globals.js").readLinesSafe().firstOrNull { it.contains("VERSION:") }?.substringAfter("VERSION:")?.substringBefore(',')?.trim()?.trim('\'') ?: "未读取", titlePreferences(), env("LOGVAR_RED_ONLINE").toBoolean())
   }
   @Synchronized fun setRunning(value: Boolean) {
     ServiceLifecycle.setRunning(context, value)
     File(root, "control.json").writeText("{\"running\":$value}")
   }
-  @Synchronized fun saveSources(order: List<String>, enabled: Set<String>, mode: SourceMode) {
+  private fun titlePreferences() = env("LOGVAR_TITLE_SOURCES").split(';').mapNotNull { rule ->
+    val key = rule.substringAfter('=', "")
+    if (sourceList.none { it.key == key }) return@mapNotNull null
+    runCatching { java.net.URLDecoder.decode(rule.substringBefore('='), "UTF-8") to key }.getOrNull()
+  }.toMap()
+
+  @Synchronized fun saveSources(order: List<String>, enabled: Set<String>, mode: SourceMode, picks: Map<String,String>, redOnline: Boolean) {
     setRunning(false)
     prefs.edit().putString("source_order", order.joinToString(",")).apply()
     val active = order.filter { it in enabled }
     setEnv("SOURCE_ORDER", active.joinToString(","))
     setEnv("PLATFORM_ORDER", active.joinToString(",") { sourceByKey(it).platform })
     setEnv("MERGE_SOURCE_PAIRS", if (mode!=SourceMode.PRIORITY) active.joinToString("&") else "")
+    setEnv("LOGVAR_RED_ONLINE", redOnline.toString())
+    setEnv("LOGVAR_TITLE_SOURCES", picks.entries.joinToString(";") { URLEncoder.encode(it.key, "UTF-8") + "=" + it.value })
     setEnv("MAX_DANMU_SOURCE", (mode==SourceMode.MOST).toString())
     setRunning(true)
   }
@@ -486,7 +533,7 @@ private class ServiceStore(private val context: Context) {
     file.parentFile?.mkdirs()
     file.writeText(lines.joinToString("\n"))
   }
-  private fun connection(path: String) = (URL("http://127.0.0.1:9321/${env("TOKEN")}$path").openConnection() as HttpURLConnection).apply {
+  private fun connection(path: String) = (URL("http://127.0.0.1:9321/${env(if (path.startsWith("/api/cache/")) "ADMIN_TOKEN" else "TOKEN")}$path").openConnection() as HttpURLConnection).apply {
     connectTimeout = 6000
     readTimeout = if ("checkSource=" in path) 35000 else 20000
   }

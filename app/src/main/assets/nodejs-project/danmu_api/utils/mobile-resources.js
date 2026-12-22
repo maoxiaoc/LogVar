@@ -78,3 +78,11 @@ export async function mapLimited(items, limit, action) {
   }));
   return results;
 }
+
+// Bound segment fan-out per episode. A single failed segment must not discard its peers.
+export async function settleSegments(items, action, limit = 12) {
+  return mapLimited(items, limit, async item => {
+    try { return { status: 'fulfilled', value: await action(item) }; }
+    catch (reason) { return { status: 'rejected', reason }; }
+  });
+}

@@ -1,3 +1,4 @@
+import { settleSegments } from '../utils/mobile-resources.js';
 import BaseSource from './base.js';
 import { globals } from '../configs/globals.js';
 import { log } from "../utils/log-util.js";
@@ -216,7 +217,8 @@ export default class TencentSource extends BaseSource {
             box.itemList &&
             box.boxTitle &&
             Array.isArray(box.boxTitle.boxTitles) &&
-            box.boxTitle.boxTitles.includes("相关影视")
+            box.boxTitle.boxTitles.some(label => typeof label === 'string' &&
+              (label === '相关影视' || label === '与关键词同名' || /^与.+相关$/.test(label)))
           ) {
             const relatedItems = box.itemList.filter(item =>
               item.videoInfo &&
@@ -680,24 +682,16 @@ export default class TencentSource extends BaseSource {
     const segmentList = segmentResult.segmentList;
     log("info", `[tencent] 弹幕分段数量: ${segmentList.length}`);
 
-    // 创建请求Promise数组
-    const promises = [];
-    for (const segment of segmentList) {
-      promises.push(
-        httpGet(segment.url, {
+    // 解析弹幕数据
+    let contents = [];
+    try {
+      const results = await settleSegments(segmentList, segment => httpGet(segment.url, {
           headers: {
             "Content-Type": "application/json",
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
           },
           retries: 1,
-        })
-      );
-    }
-
-    // 解析弹幕数据
-    let contents = [];
-    try {
-      const results = await Promise.allSettled(promises);
+        }));
       const datas = results
         .filter(result => result.status === "fulfilled")
         .map(result => {

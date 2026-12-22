@@ -11,8 +11,9 @@ import AIClient from '../utils/ai-util.js';
 export async function handleSetEnv(request) {
   try {
     const { key, value } = await request.json();
+    if (/[\r\n]/.test(String(value))) return jsonResponse({ success: false, message: '请使用单行配置' }, 400);
     
-    if (!key) {
+    if (typeof key !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       return jsonResponse({ success: false, message: '缺少环境变量名称' }, 400);
     }
 
@@ -46,8 +47,9 @@ export async function handleSetEnv(request) {
 export async function handleAddEnv(request) {
   try {
     const { key, value } = await request.json();
+    if (/[\r\n]/.test(String(value))) return jsonResponse({ success: false, message: '请使用单行配置' }, 400);
     
-    if (!key) {
+    if (typeof key !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       return jsonResponse({ success: false, message: '缺少环境变量名称' }, 400);
     }
 
@@ -82,7 +84,7 @@ export async function handleDelEnv(request) {
   try {
     const { key } = await request.json();
     
-    if (!key) {
+    if (typeof key !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       return jsonResponse({ success: false, message: '缺少环境变量名称' }, 400);
     }
 
