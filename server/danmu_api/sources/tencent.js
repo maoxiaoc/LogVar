@@ -12,6 +12,29 @@ import { SegmentListResponse } from '../models/dandan-model.js';
 // 获取腾讯视频弹幕
 // =====================
 export default class TencentSource extends BaseSource {
+  relatedItems(boxes, keyword, primary) {
+    const clean = value => String(value || '').replace(/<[^>]*>|\s+/g, '').toLowerCase();
+    const query = clean(keyword);
+    if (!query || !Array.isArray(boxes)) return [];
+    const seen = new Set(primary.map(item => item?.doc?.id));
+    const extra = [];
+    for (const box of boxes) {
+      const labels = box?.boxTitle?.boxTitles;
+      if (!Array.isArray(labels) || !Array.isArray(box.itemList)) continue;
+      if (!labels.some(label => {
+        const name = clean(label);
+        return name === query || name.includes('相关影视') || name === '与关键词同名' || /^与.+相关$/.test(name);
+      })) continue;
+      for (const item of box.itemList) {
+        const id = item?.doc?.id;
+        if (!id || seen.has(id) || !clean(item.videoInfo?.title).includes(query)) continue;
+        seen.add(id);
+        extra.push(item);
+      }
+    }
+    return extra;
+  }
+
   extractAliasesFromHintWords(hintWords) {
     if (!hintWords || typeof hintWords !== 'string') return [];
 
@@ -61,14 +84,14 @@ export default class TencentSource extends BaseSource {
     }
 
     // 清理标题(移除HTML标签)
-    let title = videoInfo.title.replace(/<em>/g, '').replace(/<\/em>/g, '');
+    let title = String(videoInfo.title || '').replace(/<[^>]*>/g, '').trim();
 
     if (!title || !mediaId) {
       return null;
     }
 
     // 内容类型过滤
-    const contentType = videoInfo.typeName;
+    const contentType = videoInfo.typeName || '';
     if (contentType.includes("短剧")) {
       return null;
     }
@@ -209,30 +232,7 @@ export default class TencentSource extends BaseSource {
         itemList = data.data.normalList.itemList;
       }
 
-      // 追加「相关影视」box 中 title 包含 keyword 的 itemList
-      if (data.data && data.data.areaBoxList) {
-        for (const box of data.data.areaBoxList) {
-          if (
-            box.itemList &&
-            box.boxTitle &&
-            Array.isArray(box.boxTitle.boxTitles) &&
-            box.boxTitle.boxTitles.includes("相关影视")
-          ) {
-            const relatedItems = box.itemList.filter(item =>
-              item.videoInfo &&
-              item.videoInfo.title &&
-              item.videoInfo.title.includes(keyword)
-            );
-            if (relatedItems.length > 0) {
-              log("info", `[tencent] 追加「相关影视」box 中匹配 "${keyword}" 的 ${relatedItems.length} 个项目`);
-              itemList = [...itemList, ...relatedItems];
-            } else {
-              log("info", `[tencent] 「相关影视」box 中无匹配 "${keyword}" 的项目`);
-            }
-            break;
-          }
-        }
-      }
+      itemList = itemList.concat(this.relatedItems(data.data?.areaBoxList, keyword, itemList));
 
       if (itemList.length === 0) {
         log("info", "[tencent] 搜索无结果");

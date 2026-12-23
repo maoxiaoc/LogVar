@@ -256,7 +256,7 @@ export default class YoukuSource extends BaseSource {
           for (const ep of formattedEps) {
             const fullUrl = ep.link || `https://v.youku.com/v_show/id_${ep.vid}.html`;
             links.push({
-              "name": ep.episodeIndex.toString(),
+              "name": String(ep.displayNumber ?? ep.episodeIndex),
               "url": fullUrl,
               "title": `【youku】 ${ep.title}`
             });
@@ -305,12 +305,16 @@ export default class YoukuSource extends BaseSource {
     // 格式化分集标题
     const formattedEpisodes = filteredEpisodes.map((ep, index) => {
       const episodeIndex = index + 1;
-      const title = this._formatEpisodeTitle(ep, episodeIndex, mediaType);
+      const seq = Number(ep.seq);
+      const displayNumber = mediaType !== 'movie' && mediaType !== 'variety' &&
+        /^\d+$/.test(String(ep.seq)) && Number.isSafeInteger(seq) && seq > 0 ? seq : null;
+      const title = this._formatEpisodeTitle(ep, episodeIndex, mediaType, displayNumber);
 
       return {
         vid: ep.id,
         title: title,
         episodeIndex: episodeIndex,
+        displayNumber,
         link: ep.link
       };
     });
@@ -325,9 +329,9 @@ export default class YoukuSource extends BaseSource {
    * @param {string} mediaType - 媒体类型
    * @returns {string} 格式化后的标题
    */
-  _formatEpisodeTitle(ep, episodeIndex, mediaType) {
+  _formatEpisodeTitle(ep, episodeIndex, mediaType, displayNumber = null) {
     // 清理 displayName (移除日期前缀)
-    let cleanDisplayName = ep.displayName || ep.title;
+    let cleanDisplayName = ep.displayName || ep.title || '';
     const datePattern = /^(?:\d{2,4}-\d{2}-\d{2}|\d{2}-\d{2})\s*(?=(?:第\d+期))|^(?:\d{2,4}-\d{2}-\d{2}|\d{2}-\d{2})\s*:\s*/;
     cleanDisplayName = cleanDisplayName.replace(datePattern, '').trim();
 
@@ -347,10 +351,11 @@ export default class YoukuSource extends BaseSource {
     }
 
     // 电视剧/动漫：使用 "第N集" 格式 + 原始标题
-    if (/^第\d+集/.test(cleanDisplayName)) {
-      return cleanDisplayName;
+    if (/第\s*\d+\s*[集话話回]/.test(cleanDisplayName)) {
+      return displayNumber === null ? cleanDisplayName :
+        cleanDisplayName.replace(/第\s*\d+\s*([集话話回])/, (_, unit) => '第' + displayNumber + unit);
     } else {
-      return `第${episodeIndex}集 ${cleanDisplayName}`;
+      return `第${displayNumber ?? episodeIndex}集 ${cleanDisplayName}`.trim();
     }
   }
 
@@ -519,8 +524,6 @@ export default class YoukuSource extends BaseSource {
           },
           allow_redirects: false
         });
-        log("info", `[youku] cnaRes: ${JSON.stringify(cnaRes)}`);
-        log("info", `[youku] cnaRes.headers: ${JSON.stringify(cnaRes.headers)}`);
         const etag = cnaRes.headers["etag"] || cnaRes.headers["Etag"];
         log("info", `[youku] etag: ${etag}`);
         // const match = cnaRes.headers["set-cookie"].match(/cna=([^;]+)/);
@@ -542,21 +545,13 @@ export default class YoukuSource extends BaseSource {
           allow_redirects: false
         });
       }
-      log("info", `[youku] tkEncRes: ${JSON.stringify(tkEncRes)}`);
-      log("info", `[youku] tkEncRes.headers: ${JSON.stringify(tkEncRes.headers)}`);
-      const tkEncSetCookie = tkEncRes.headers["set-cookie"] || tkEncRes.headers["Set-Cookie"];
-      log("info", `[youku] tkEncSetCookie: ${tkEncSetCookie}`);
-
-      // 获取 _m_h5_tk_enc
-      const tkEncMatch = tkEncSetCookie.match(/_m_h5_tk_enc=([^;]+)/);
-      _m_h5_tk_enc = tkEncMatch ? tkEncMatch[1] : null;
-
-      // 获取 _m_h5_tkh
-      const tkH5Match = tkEncSetCookie.match(/_m_h5_tk=([^;]+)/);
-      _m_h5_tk = tkH5Match ? tkH5Match[1] : null;
-
-      log("info", `[youku] _m_h5_tk_enc: ${_m_h5_tk_enc}`);
-      log("info", `[youku] _m_h5_tk: ${_m_h5_tk}`);
+      const headers = tkEncRes.headers || {};
+      const raw = typeof headers.getSetCookie === 'function' ? headers.getSetCookie()
+        : Object.keys(headers).filter(key => key.toLowerCase() === 'set-cookie').map(key => headers[key]).flat();
+      const cookies = raw.join('; ');
+      _m_h5_tk = cookies.match(/(?:^|[,;]\s*)_m_h5_tk=([^;,\s]+)/)?.[1];
+      _m_h5_tk_enc = cookies.match(/(?:^|[,;]\s*)_m_h5_tk_enc=([^;,\s]+)/)?.[1];
+      if (!_m_h5_tk || !_m_h5_tk_enc) throw new Error('优酷响应头缺少完整的会话信息');
     } catch (error) {
       log("error", "[youku] 获取 cna 或 tk_enc 失败:", error);
       return [];

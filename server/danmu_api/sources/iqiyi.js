@@ -323,6 +323,21 @@ export default class IqiyiSource extends BaseSource {
 
       // 第四步：解析分集数据
       const allEpisodes = [];
+      const addEpisode = ep => {
+        if (ep?.content_type !== 1 || !ep.page_url) return;
+        const id = String(ep.play_url || '').match(/tvid=(\d+)/)?.[1];
+        if (!id) return;
+        let title = ep.short_display_name || ep.title || '未知分集';
+        if (ep.subtitle && !title.includes(ep.subtitle)) title += ' ' + ep.subtitle;
+        const order = Number(ep.album_order);
+        const valid = Number.isSafeInteger(order) && order > 0;
+        if (valid) {
+          const number = /第\s*\d+\s*([集话話回])/;
+          title = number.test(title) ? title.replace(number, (_, unit) => '第' + order + unit)
+            : '第' + order + '集 ' + title;
+        }
+        allEpisodes.push({ id, title, order: valid ? order : null, link: ep.page_url });
+      };
       const tabs = data.data.template.tabs || [];
 
       if (tabs.length === 0) {
@@ -362,31 +377,7 @@ export default class IqiyiSource extends BaseSource {
 
               // 处理每个分集
               for (const epData of videoGroup.data) {
-                // 只处理正片内容 (content_type === 1)
-                if (epData.content_type !== 1) continue;
-
-                const playUrl = epData.play_url || "";
-                const tvidMatch = playUrl.match(/tvid=(\d+)/);
-                if (!tvidMatch) continue;
-
-                const tvid = tvidMatch[1];
-                let title = epData.short_display_name || epData.title || "未知分集";
-                const subtitle = epData.subtitle;
-                if (subtitle && !title.includes(subtitle)) {
-                  title = `${title} ${subtitle}`;
-                }
-
-                const order = epData.album_order;
-                const pageUrl = epData.page_url;
-
-                if (tvid && title && pageUrl) {
-                  allEpisodes.push({
-                    id: tvid,
-                    title: title,
-                    order: order !== undefined ? order : allEpisodes.length,
-                    link: pageUrl
-                  });
-                }
+                addEpisode(epData);
               }
             }
           }
@@ -436,37 +427,11 @@ export default class IqiyiSource extends BaseSource {
               }
             }
 
-            // 处理分页数据
-            if (videosData && typeof videosData === 'object' && videosData.feature_paged) {
-              for (const pageKey in videosData.feature_paged) {
-                const pagedList = videosData.feature_paged[pageKey];
-                for (const epData of pagedList) {
-                  if (epData.content_type !== 1) continue;
-
-                  const playUrl = epData.play_url || "";
-                  const tvidMatch = playUrl.match(/tvid=(\d+)/);
-                  if (!tvidMatch) continue;
-
-                  const tvid = tvidMatch[1];
-                  let title = epData.short_display_name || epData.title || "未知分集";
-                  const subtitle = epData.subtitle;
-                  if (subtitle && !title.includes(subtitle)) {
-                    title = `${title} ${subtitle}`;
-                  }
-
-                  const order = epData.album_order;
-                  const pageUrl = epData.page_url;
-
-                  if (tvid && title && order && pageUrl) {
-                    allEpisodes.push({
-                      id: tvid,
-                      title: title,
-                      order: order,
-                      link: pageUrl
-                    });
-                  }
-                }
-              }
+            const groups = videosData?.feature_paged ? Object.values(videosData.feature_paged)
+              : Array.isArray(videosData?.data?.videos) ? videosData.data.videos : Object.values(videosData || {});
+            for (const page of groups) {
+              const entries = Array.isArray(page) ? page : page?.data;
+              if (Array.isArray(entries)) entries.forEach(addEpisode);
             }
           }
         }
@@ -481,7 +446,7 @@ export default class IqiyiSource extends BaseSource {
       const uniqueEpisodes = Array.from(
         new Map(allEpisodes.map(ep => [ep.id, ep])).values()
       );
-      uniqueEpisodes.sort((a, b) => a.order - b.order);
+      if (uniqueEpisodes.every(ep => ep.order !== null)) uniqueEpisodes.sort((a, b) => a.order - b.order);
 
       log("info", `[iqiyi] 成功获取 ${uniqueEpisodes.length} 个分集`);
       return uniqueEpisodes;
@@ -799,7 +764,7 @@ export default class IqiyiSource extends BaseSource {
           for (const ep of eps) {
             const fullUrl = ep.link || `https://www.iqiyi.com/v_${anime.mediaId}.html`;
             links.push({
-              "name": ep.order.toString(),
+              "name": String(ep.order ?? (links.length + 1)),
               "url": fullUrl,
               "title": `【qiyi】 ${ep.title}`
             });
@@ -840,25 +805,6 @@ export default class IqiyiSource extends BaseSource {
 
   async getEpisodeDanmu(id) {
     log("info", "[iqiyi] 开始从本地请求爱奇艺弹幕...", id);
-
-    // 获取页面标题
-    let res;
-    try {
-      res = await httpGet(id, {
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-        },
-      });
-    } catch (error) {
-      log("error", "[iqiyi] 请求页面失败:", error);
-      return [];
-    }
-
-    // 使用正则表达式提取 <title> 标签内容
-    const titleMatch = res.data.match(/<title[^>]*>(.*?)<\/title>/i);
-    const title = titleMatch ? titleMatch[1].split("_")[0] : "未知标题";
-    log("info", `[iqiyi] 标题: ${title}`);
 
     // 获取弹幕分段数据
     const segmentResult = await this.getEpisodeDanmuSegments(id);

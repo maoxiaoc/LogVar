@@ -185,7 +185,7 @@ const RegexStore = {
         SEASON_MATCH:        /(?:^|\s)(?:第|S)\s*(\d+)\s*[季S]/i,
         NUM_STRATEGY_A:      /(?:第|s)\s*(\d+)\s*[季s]\s*(?:第|ep|e)\s*(\d+)/i,
         NUM_STRATEGY_B:      /(?:ep|e|vol|episode|chapter|no|part|第)\s*(\d+(\.\d+)?)(?:\s*[话話集])?(?!\s*[季期部])/i,
-        NUM_STRATEGY_C:      /(?:^|\s)(?:第)?(\d+(\.\d+)?)(?:话|集|\s|$)/,
+        NUM_STRATEGY_C:      /(?:^|\s|[》」』）)】])(?:第)?(\d+(\.\d+)?)(?![\d.])(?:话|話|集|\s|$|(?![季期部])[\u4e00-\u9fff])/,
         DANDAN_IGNORE:       /^[SC]\d+/i,
         MAP_EXCLUDE_KEYWORDS:/(?:^|\s)(?:PV|OP|ED|SP|Special|Drama|OAD|OVA|Opening|Ending|特番|特典|Behind\s+the\s+Scenes|Making|Interview)(?:\s|$|[:：])/i,
         SINK_TITLE_STRICT:   /^(?:S\d+|C\d+|SP\d*|OP\d*|ED\d*|PV\d*|Trailers?|Interview|Making|特番|特典)(?:\s|$|[:：.\-]|\u3000)/i
@@ -1874,11 +1874,33 @@ function getMatchingCustomRule(pAnime, sAnime) {
  * @param {Array}  [baseSecondaries=[]] - 当前组的基础原生副源配置（用于权限沙箱）
  * @returns {Array} 通过筛选的候选对象数组（按分数降序）
  */
+export function dubTrack(title) {
+    const label = String(title || '').match(/(?:[（(【\[]|\s)(普通[话話]|[国國][语語]|[国國]配|中配|[粤粵][语語]|[粤粵]配|港配|[台臺]配|[台臺][语語]|日[语語]|日配|原[声聲]|原版)(?:配音)?版?(?=[）)】\]]|\s|$)/)?.[1];
+    if (!label) return null;
+    if (/^[粤粵港]/.test(label)) return 'yue';
+    if (/^[台臺]/.test(label)) return 'tw';
+    if (/^日/.test(label)) return 'ja';
+    if (/^原/.test(label)) return 'original';
+    return 'zh';
+}
+
+// An unlabeled primary must not bridge two explicitly different dubs.
+function compatibleDubMatches(primary, matches) {
+    const track = dubTrack(primary.animeTitle);
+    const tracks = new Set(matches.map(m => dubTrack(m.animeTitle)).filter(Boolean));
+    if (!track && tracks.size <= 1) return matches;
+    return matches.filter(m => {
+        const candidate = dubTrack(m.animeTitle);
+        return !candidate || candidate === track;
+    });
+}
+
 export function findSecondaryMatches(primaryAnime, secondaryList, collectionAnimeIds = new Set(), baseSecondaries = []) {
     if (!secondaryList || secondaryList.length === 0) return [];
 
     // [性能优化] 提取循环不变量，避免在内层循环中重复计算
     const rawPrimaryTitle    = primaryAnime.animeTitle || '';
+    const primaryTrack       = dubTrack(rawPrimaryTitle);
     const primaryTitleForSim = rawPrimaryTitle.replace(RegexStore.Clean.YEAR_TAG, '').replace(/【(电影|电视剧)】/g, '').trim();
     const isPrimaryDub       = !!(primaryTitleForSim.match(RegexStore.Lang.CN_DUB_VER)) || RegexStore.Lang.CN.test(primaryTitleForSim);
     const isPrimaryIgnoredYear = primaryAnime.source === 'hanjutv';
@@ -1907,6 +1929,8 @@ export function findSecondaryMatches(primaryAnime, secondaryList, collectionAnim
 
     for (const secAnime of secondaryList) {
         const rawSecTitle     = secAnime.animeTitle || '';
+        const secondaryTrack = dubTrack(rawSecTitle);
+        if (primaryTrack && secondaryTrack && primaryTrack !== secondaryTrack) continue;
         
         // 检查是否命中合并映射表中的强制特权规则
         const customRule = getMatchingCustomRule(primaryAnime, secAnime);
@@ -2414,6 +2438,7 @@ async function processMergeTask(params) {
         allMatches.push(...matchesForSource);
     }
 
+    allMatches = compatibleDubMatches(pAnime, allMatches);
     if (allMatches.length > 0) {
         // ── 跨源合集时序接管 ─────────────────────────────────────────────────────
         // 当主源或任意匹配项为合集时，强制按季数升序排列匹配队列，

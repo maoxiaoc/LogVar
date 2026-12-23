@@ -1,6 +1,56 @@
 // Small fallbacks for JavaScriptCore hosts without the Web API globals.
 // Network access is exclusively through Widget.http, never a local server.
 (function () {
+  // dan-any and protobuf use the Encoding API. Some JavaScriptCore hosts
+  // provide neither. These fallbacks implement the UTF-8 operations used here.
+  if (typeof globalThis.TextEncoder === 'undefined') {
+    globalThis.TextEncoder = class TextEncoder {
+      encode(input = '') {
+        const out = [];
+        for (const character of String(input)) {
+          let cp = character.codePointAt(0);
+          if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd;
+          if (cp < 0x80) out.push(cp);
+          else if (cp < 0x800) out.push(0xc0 | (cp >> 6), 0x80 | (cp & 63));
+          else if (cp < 0x10000) out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+          else out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+        }
+        return Uint8Array.from(out);
+      }
+    };
+  }
+  if (typeof globalThis.TextDecoder === 'undefined') {
+    globalThis.TextDecoder = class TextDecoder {
+      constructor(_label, options = {}) {
+        this.fatal = !!options.fatal;
+      }
+      decode(input = new Uint8Array()) {
+        const bytes = ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input);
+        let out = '';
+        for (let i = 0; i < bytes.length;) {
+          const leading = bytes[i++];
+          if (leading < 0x80) {
+            out += String.fromCharCode(leading);
+            continue;
+          }
+          const width = leading < 0xc2 ? 0 : leading < 0xe0 ? 2 : leading < 0xf0 ? 3 : leading < 0xf5 ? 4 : 0;
+          let cp = leading & (0x7f >> width);
+          let valid = width > 0;
+          for (let j = 1; valid && j < width; j++) {
+            const next = bytes[i];
+            const min = j === 1 && leading === 0xe0 ? 0xa0 : j === 1 && leading === 0xf0 ? 0x90 : 0x80;
+            const max = j === 1 && leading === 0xed ? 0x9f : j === 1 && leading === 0xf4 ? 0x8f : 0xbf;
+            valid = next >= min && next <= max;
+            if (valid) { cp = (cp << 6) | (next & 63); i++; }
+          }
+          if (!valid && this.fatal) throw new TypeError('Invalid UTF-8');
+          out += valid ? String.fromCodePoint(cp) : '\ufffd';
+        }
+        return out.replace(/^\ufeff/, '');
+      }
+    };
+  }
   if (typeof globalThis.URLSearchParams === 'undefined') {
     globalThis.URLSearchParams = class URLSearchParams {
       constructor(input = '') {

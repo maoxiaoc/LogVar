@@ -3,6 +3,7 @@ import metadata from './metadata.js';
 export { preparedNotice } from './cache.js';
 import { searchMedia } from './media-match.js';
 import { acceptsHongguoEpisode, hongguoSeason } from './hongguo.js';
+import { episodeNumber, requestedNumber, selectEpisodeList } from './episode-match.js';
 export { mediaVendor } from './media-match.js';
 import { Globals, globals } from '../danmu_api/configs/globals.js';
 import { Envs } from '../danmu_api/configs/envs.js';
@@ -101,15 +102,7 @@ function requestedEpisode(params, anime) {
     const id = Number(originalId(params.commentId, 'episode'));
     return anime.links?.find(link => link.id === id);
   }
-  let number = Number(params.episode ?? params.episodeNumber);
-  if (!Number.isSafeInteger(number) || number < 1) {
-    for (const value of [params.episode, params.episodeNumber, params.episodeName, params.title]) {
-      const name = String(value || '');
-      const match = name.match(/第\s*(\d+)\s*[集话話回]/) || name.match(/\bS\d+E(\d+)\b/i);
-      if (match) { number = Number(match[1]); break; }
-    }
-  }
-  return Number.isSafeInteger(number) && number > 0 ? anime.links?.[number - 1] : null;
+  return selectEpisodeList(anime.links || [], anime.animeTitle, params).selected;
 }
 
 function preparedKey(url, title, params) {
@@ -121,7 +114,8 @@ async function prepareCurrentEpisode(animeId, params) {
   if (!anime) return null;
   const token = String(animeId || params.animeId || '').split(':')[5];
   const selected = token ? await findPrepared(token) : null;
-  const episode = requestedEpisode(params, anime) || (selected && anime.links?.find(link => link.id === selected.episodeId));
+  const episode = requestedEpisode(params, anime) ||
+    (selected && !requestedNumber(params) && anime.links?.find(link => link.id === selected.episodeId));
   if (!episode) {
     // A stale work token must not prevent the player from listing episodes.
     if (token) return null;
@@ -172,15 +166,10 @@ function workSourceKey(id, params) {
 async function loadedWorkSource(id, params) {
   const anime = globals.animes.find(a => String(a.animeId) === String(id));
   if (!anime) return null;
-  let episode;
-  if (params.commentId !== undefined) {
-    const episodeId = Number(originalId(params.commentId, 'episode'));
-    episode = (anime.links || []).find(link => link.id === episodeId);
-  } else if (Number.isSafeInteger(Number(params.episode)) && Number(params.episode) > 0) {
-    episode = anime.links?.[Number(params.episode) - 1];
-  }
-  if (params.commentId !== undefined || Number(params.episode) > 0)
+  if (params.commentId !== undefined || requestedNumber(params)) {
+    const episode = requestedEpisode(params, anime);
     return episode ? cachedEpisodeSource(episode.url, episode.title, params) : null;
+  }
   const last = await getCached(workSourceKey(id, params), params);
   return last?.count > 0 && anime.links?.some(link => link.url === last.url) ? last.source : null;
 }
@@ -394,14 +383,21 @@ export function getDetailById(params = {}) {
     if (!acceptsHongguoEpisode(selected?.links?.[0]?.url, params)) return [];
     const result = await (await getBangumi(`https://logvar.invalid/api/v2/bangumi/${originalId(params.animeId, 'anime')}`)).json();
     if (!result.bangumi) throw new Error('分集信息已失效，请重新搜索弹幕。');
+    const { visible } = selectEpisodeList(
+      (result.bangumi.episodes || []).map(episode => ({ episode, title: episode.episodeTitle })),
+      result.bangumi.animeTitle,
+      params,
+    );
     const packet = await prepareCurrentEpisode(params.animeId, params);
     const episodes = [];
-    for (const episode of result.bangumi.episodes || []) {
+    for (const { episode, title } of visible) {
       const id = Number(episode.episodeId);
       const ready = packet?.episodeId === id ? packet : null;
       const source = ready ? ready.source : params.sourceMode === 'most'
         ? await cachedEpisodeSource(findUrlById(id), findTitleById(id), params) : null;
-      episodes.push({ ...episode, episodeId: publicId(id, 'episode', params, source || '', ready?.token), episodeTitle: displayModeTitle(episode.episodeTitle, params.sourceMode, source) });
+      const number = episodeNumber(title);
+      episodes.push({ ...episode, episodeNumber: number == null ? episode.episodeNumber : String(number),
+        episodeId: publicId(id, 'episode', params, source || '', ready?.token), episodeTitle: displayModeTitle(title, params.sourceMode, source) });
     }
     return episodes;
   });

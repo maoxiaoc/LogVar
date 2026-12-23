@@ -1,0 +1,12 @@
+{
+  "name": "logvar-widget",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "convert": "node convert-danmu.mjs"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.17.0",
+    "@dan-uni/dan-any": "3.4.2"
+  }
+}

@@ -1,8 +1,20 @@
 # LogVar Forward / Rex 通用弹幕模块
 
-## 1.2.0 通用版
+## 1.3.0 通用版
 
-Forward 和 Rex 可导入同一份 [logvar-1.2.0.js](../dist/logvar-1.2.0.js)。在 1.1.0 的 8 个默认来源上增加红果短剧 `hg` 和红果漫剧 `hgmj`。只测试红果时可填写 `hg,hgmj`。已有配置中的 `hongguo` 和 `hongguomanju` 仍然有效。
+Forward 和 Rex 共用 `server/dist/logvar-1.3.0.js`。有明确集号时按集号匹配，缺集时跳过，正片和特别篇分开匹配。合并时隔离不同配音标签。红果目录按 ID 和片名分列压缩，保留目录顺序。
+
+播放器使用 [dan-any v3](https://github.com/ani-uni/dan-any)（LGPL-3.0-or-later）的 B 站 Protobuf 输入适配器解码模式 7 高级弹幕，按 UTF-8 读取原生内容。动画效果取决于播放器。普通弹幕沿用原解析路径。
+
+在电脑端安装下方构建依赖后，可用独立工具转换文件。支持 `bili-pb`、`bili-xml`、`ddplay-json`、`dplayer-json`、`artplayer-json`、`ass` 和 `danuni-v3-pb`。输出文件必须是新文件。目标格式不支持的样式或元数据可能丢失。
+
+```sh
+node server/forward/convert-danmu.mjs bili-xml ass input.xml output.ass
+```
+
+## 红果来源
+
+默认来源包含红果短剧 `hg` 和红果漫剧 `hgmj`。只测试红果时可填写 `hg,hgmj`。已有配置中的 `hongguo` 和 `hongguomanju` 仍然有效。
 
 红果按播放器传入的季数或片名中的季号筛选。以原名《全球死考》搜索，匹配红果现名《全球终考》的[第一季（785 集）](https://hongguoduanju.com/detail?series_id=7697459724635098174)和[第二季（250 集）](https://hongguoduanju.com/detail?series_id=7703760419889876030)。播放器未传季数且片名不含季号时，按第一季搜索。可手动搜索“全球终考第二季”或“全球死考 S02”。指定季未收录时，红果不会回退到第一季。更换版本后请重新搜索选集，避免播放器沿用旧选择。
 
@@ -14,7 +26,7 @@ Forward 和 Rex 可导入同一份 [logvar-1.2.0.js](../dist/logvar-1.2.0.js)。
 
 ## 下载与导入
 
-[上一版 1.1.2](../dist/logvar-1.1.2.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
+[当前版 1.3.0](../dist/logvar-1.3.0.js) · [上一版 1.2.0](../dist/logvar-1.2.0.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
 
 [固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js) · [模块更新记录](CHANGELOG.md)
 
@@ -59,6 +71,7 @@ Forward 和 Rex 可导入同一份 [logvar-1.2.0.js](../dist/logvar-1.2.0.js)。
 
 ```powershell
 npm ci --prefix server
+npm ci --prefix server/forward
 npm run build-widget --prefix server
 npm run test-widget --prefix server
 ```

@@ -1,8 +1,8 @@
 # Rex 使用 LogVar 通用弹幕模块
 
-1.2.0 支持大批弹幕分块缓存和失效恢复，搜索时只预加载首选作品的当前集。新增「查看最近弹幕调用记录」。
+使用固定导入链接的用户可在 Rex 中刷新模块，检查版本号是否已更新。通过本地文件导入的用户需先切换到固定链接。
 
-当前版本 **1.2.0**，与 Forward 使用同一份 [logvar-1.2.0.js](../dist/logvar-1.2.0.js)。
+当前版本 **1.3.0**，与 Forward 使用同一份 [logvar-1.3.0.js](../dist/logvar-1.3.0.js)。
 
 - [固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js)
 - [模块更新记录](../forward/CHANGELOG.md)

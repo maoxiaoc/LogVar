@@ -53,6 +53,7 @@ jobs:
           java -cp "$RUNNER_TEMP/logvar-checks" LayoutPolicyCheck
       - name: Forward 与 Rex 通用模块构建和回归
         run: |
+          npm ci --prefix server/forward --ignore-scripts --no-audit --no-fund
           npm run build-widget --prefix server
           npm run test-widget --prefix server
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0

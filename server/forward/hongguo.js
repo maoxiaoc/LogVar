@@ -80,7 +80,11 @@ export default class HongguoWeb {
   async search(keyword) {
     const text = clean(keyword);
     if (!text) return [];
-    if (!catalog) catalog = JSON.parse(utf8BytesToString(decompressBrotli(base64ToBytes(packedCatalog))));
+    if (!catalog) {
+      const columns = JSON.parse(utf8BytesToString(decompressBrotli(base64ToBytes(packedCatalog))));
+      catalog = Object.fromEntries(Object.entries(columns).map(([key, [ids, names]]) =>
+        [key, Object.fromEntries(ids.map((id, i) => [id, names[i]]))]));
+    }
     const titles = catalog[this.source];
     if (/^\d{18,20}$/.test(text)) {
       if (titles[text]) return [text];

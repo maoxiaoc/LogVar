@@ -59,6 +59,116 @@ function host(store = new Map(), respond = async () => { throw new Error('Unexpe
 }
 
 const h = host();
+
+{
+  const fixture = host(new Map(), undefined, false, undefined,
+    'globalThis.lookup = getSourceByKey; globalThis.queue = settleWidgetSegments;');
+  const { lookup, queue } = fixture.context;
+  const item = (id, title) => ({ doc: { id }, videoInfo: { title } });
+  const box = (title, ...itemList) => ({ boxTitle: { boxTitles: [title] }, itemList });
+  const a = item('a', '百花杀'), b = item('b', '<em>百花</em>杀'), c = item('c', '百花杀 第二季');
+  const extra = lookup('tencent').relatedItems([
+    box('相关影视', a, b), box('与 百花杀 相关', b, item('d', '无关')), box('<em>百花杀</em>', c),
+  ], '百花杀', [a]);
+  assert.deepEqual(Array.from(extra, row => row.doc.id), ['b', 'c']);
+  const ep = (n, title) => ({ content_type: 1, play_url: '?tvid=' + n, page_url: 'v_' + n, album_order: n, title });
+  const pages = [ep(3, '第2话 缺集'), ep(1, '开篇')];
+  for (const videos of [{ feature_paged: { first: pages } }, { data: { videos: [{ data: pages }] } }, { first: { data: pages } }]) {
+    const blocks = [{ bk_type: 'album_episodes', data: { data: [{ videos }] } }];
+    const info = { status_code: 0, data: { template: { tabs: [{ blocks }] } } };
+    const episodes = await lookup('iqiyi').getEpisodes('123', null, null, null, new Map([['123', info]]));
+    assert.deepEqual(Array.from(episodes, row => row.title), ['第1集 开篇', '第3话 缺集']);
+  }
+  const youku = lookup('youku');
+  const rows = [{ seq: '03', title: '第2集 第三回' }, { seq: 1, title: '启程' }];
+  assert.deepEqual(Array.from(youku._processAndFormatEpisodes(rows, 'anime'), row => row.title), ['第3集 第三回', '第1集 启程']);
+  assert.equal(youku._processAndFormatEpisodes(rows, 'movie')[0].title, rows[0].title);
+  const cookies = ['_m_h5_tk=example; Path=/', '_m_h5_tk_enc=exampleEnc; Path=/'];
+  for (const headers of [{ 'Set-Cookie': cookies }, { 'set-cookie': cookies.join(', ') }]) {
+    const client = host(new Map(), () => ({ status: 200, data: { duration: 30 }, headers }), false, undefined,
+      "globalThis.youku = getSourceByKey('youku');");
+    const { segmentList } = await client.context.youku.getEpisodeDanmuSegments('https://v.youku.com/v_show/id_test.html');
+    assert.equal(segmentList.length, 1);
+    assert.equal(segmentList[0]._m_h5_tk, 'example');
+    assert.equal(segmentList[0]._m_h5_tk_enc, 'exampleEnc');
+  }
+  let current = 0, peak = 0;
+  const results = await queue(Array.from({ length: 35 }, (_, i) => async () => {
+    peak = Math.max(peak, ++current);
+    await Promise.resolve();
+    current--;
+    if (i === 5) throw Error('missing');
+    return i;
+  }));
+  assert.equal(peak, 12);
+  assert.equal(results[5].status, 'rejected');
+  assert.equal(results[34].value, 34);
+}
+
+// Playback receives real episode numbers, even if the source lists episodes
+// out of order or has a gap. Manual lookup can still list available episodes.
+{
+  const details = { series_id: '7703760419889876030', series_name: '全球终考第二季',
+    accessible_episode_cnt: 3, vid_list: ['v1_first', null, 'v1_third'] };
+  const sample = host(new Map(), url => {
+    const endpoint = new URL(url);
+    if (endpoint.pathname === '/detail') return { status: 200,
+      data: '<script>' + JSON.stringify({ seriesDetail: details }) + '</script>' };
+    assert.equal(endpoint.searchParams.get('item_id'), 'v1_third');
+    return { status: 200, data: { isSuccess: true, data: {
+      items: [{ id: '1', offset_time_ms: '500', content: '第3集样本' }], has_more: false,
+    } } };
+  }, false);
+  const params = { title: '全球终考', season: '2', episode: '2', enabledSources: 'hgmj' };
+  const { animes } = await sample.context.searchDanmu(params);
+  const animeId = animes[0].animeId;
+  const missing = await sample.context.getDetailById({ ...params, animeId });
+  assert.equal(missing.length, 0);
+  assert.ok(!sample.requests.some(row => row.url.includes('/api/pc/danmaku')));
+  const list = await sample.context.getDetailById({ ...params, animeId, episode: '3' });
+  assert.deepEqual(Array.from(list, row => row.episodeNumber), ['1', '3']);
+  const result = await sample.context.getCommentsById({ ...params, episode: '3', commentId: list[1].episodeId });
+  assert.equal(result.comments[0].m, '第3集样本');
+}
+
+{
+  const sample = host(new Map(), input => ({ status: 200, data: input.includes('/dm/') ? samplePB : '' }),
+    false, undefined, "globalThis.readNative = decodeNativeRecords; globalThis.selectEpisodeList = selectEpisodeList; globalThis.findSecondaryMatches = findSecondaryMatches; globalThis.compatibleDubMatches = compatibleDubMatches; globalThis.biliSource = getSourceByKey('bilibili');");
+  const titles = ['第3集', '特别篇 第1集', '《样本（国语）》01开始'].map(title => ({ title }));
+  const choose = (season, episode) => sample.context.selectEpisodeList(titles, '样本', { season, episode });
+  assert.equal(choose('1', '1').selected.title, titles[2].title);
+  assert.equal(choose('1', '2').selected, null);
+  assert.equal(choose('0', '1').selected.title, titles[1].title);
+  assert.equal(choose('0', '3').selected, null);
+  const primary = { animeId: 12, animeTitle: '样本（国语版）', source: 'bilibili', episodeCount: 3 };
+  const secondary = { ...primary, animeId: 13, source: 'tencent', animeTitle: '样本（粤语版）' };
+  assert.equal(sample.context.findSecondaryMatches(primary, [secondary]).length, 0);
+  const plain = { animeTitle: '样本' };
+  const compatible = sample.context.compatibleDubMatches;
+  assert.deepEqual(compatible(plain, [primary, secondary, plain]), [plain]);
+  assert.deepEqual(compatible(plain, [primary, plain]), [primary, plain]);
+  assert.deepEqual(compatible(primary, [secondary, plain]), [plain]);
+
+  const varint = value => {
+    const bytes = [];
+    while (value > 127) { bytes.push((value & 127) | 128); value >>>= 7; }
+    return [...bytes, value];
+  };
+  const field = (key, value) => typeof value === 'number'
+    ? [...varint(key * 8), ...varint(value)] : [...varint(key * 8 + 2), ...varint(value.length), ...value];
+  const payload = '["0","0","1",4.5,"高级弹幕🌟"]';
+  const samplePB = Buffer.from(field(1, [
+    ...field(1, 42), ...field(2, 1250), ...field(3, 7), ...field(4, 25), ...field(5, 16777215),
+    ...field(7, Buffer.from(payload)), ...field(12, Buffer.from('42')), ...field(15, 9),
+  ])).toString('base64');
+  const native = (await sample.context.readNative(samplePB)).get('42');
+  assert.equal(native.text, payload, 'dan-any must decode native payload as UTF-8, including emoji');
+  const [comment] = await sample.context.biliSource.getEpisodeSegmentDanmu({url:'https://api.bilibili.com/x/v2/dm/web/seg.so'});
+  assert.equal(comment.content, payload);
+  assert.equal(comment.mode, 7);
+  assert.equal(comment.like_num, 9);
+}
+
 assert.equal(h.api.danmuSearchTitle({title:'天赋 第1集 - 信念棒球', episode:'1'}),'天赋');
 const playbackTitle = { title: '信念棒球', seriesName: '天赋 (2026)', episode: '1', type: 'tv' };
 assert.equal(h.api.danmuSearchTitle(playbackTitle), '天赋');
@@ -528,6 +638,7 @@ for (const [videoId, needsInternational] of [['w3afcc4qeo', false], ['3343928609
     const result = await iqiyi.context.getCommentsById({ commentId: 10002, enabledSources: 'iqiyi', sourceMode, cacheMode: 'refresh' });
     assert.equal(result.count, 1, 'IQIYI must return comments when international decode is unavailable: ' + videoId);
     assert.equal(result.comments[0].m, '爱奇艺恢复弹幕');
+    assert.ok(!iqiyi.requests.some(r => new URL(r.url).hostname === 'www.iqiyi.com'));
   }
   assert.equal(internationalCalls, needsInternational ? 2 : 0);
 }

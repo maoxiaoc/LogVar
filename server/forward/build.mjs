@@ -1,4 +1,4 @@
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -45,7 +45,7 @@ const result = await build({
     name: 'forward-host',
     setup(builder) {
       builder.onLoad({ filter: /[\\/]forward[\\/]metadata\.js$/ }, () => ({
-        contents: `export default ${JSON.stringify(metadata)};`, loader: 'js',
+        contents: 'export default WidgetMetadata;', loader: 'js',
       }));
       builder.onResolve({ filter: /^(?:node:.*|fs|path|redis|node-fetch)$|(?:^|[\\/])(?:local-redis-util|bangumi-data-util|dan-any)\.js$/ }, args => {
         const name = args.path.startsWith('node:') ? args.path : args.path.split(/[\\/]/).pop();
@@ -60,7 +60,10 @@ const result = await build({
       });
       builder.onLoad({ filter: /[\\/]forward[\\/]hongguo-catalog\.json$/ }, async args => {
         const catalog = JSON.parse(await readFile(args.path, 'utf8'));
-        const packed = brotliCompressSync(JSON.stringify(catalog)).toString('base64');
+        // Group IDs and titles separately for Brotli, preserving order and exact string IDs.
+        const columns = Object.fromEntries(Object.entries(catalog).map(([key, titles]) =>
+          [key, [Object.keys(titles), Object.values(titles)]]));
+        const packed = brotliCompressSync(JSON.stringify(columns)).toString('base64');
         return { contents: packed, loader: 'text' };
       });
       // The widget uses the public web catalogue and danmaku API, independently
@@ -118,6 +121,12 @@ DandanSource.prototype.getEpisodes = async function(id) {
             '$&\nif ($1.some(item => item.status === "rejected")) return [];')
           .replace('if (res.error?.bilibiliCode !== undefined) throw res.error;', 'throw res.error || new Error("弹幕分片未完成");');
         let contents = text.slice(0, start) + method + text.slice(end);
+        if (path.basename(args.path) === 'bilibili.js') {
+          const call = 'contents = parseDanmakuBase64(response.data);';
+          if (!contents.includes(call)) throw new Error('Bilibili decoder adapter no longer matches core');
+          contents = "import { decodeBilibiliSegment } from '../../forward/bilibili-v3.js';\n"
+            + contents.replace(call, 'contents = await decodeBilibiliSegment(response.data);');
+        }
         if (path.basename(args.path) === 'tencent.js') {
           method = adaptTencentMethod(method);
           contents = text.slice(0, start) + method + text.slice(end);
@@ -159,6 +168,16 @@ DandanSource.prototype.getEpisodes = async function(id) {
       log("info", "[iqiyi] 分集主接口异常，无计时器环境改用备用接口一次");
       data = await fetchEpisodeData(true, url.replace("https://www.iqiyi.com/prelw/", "https://mesh.if.iqiyi.com/"));
     }`);
+        }
+        if (['tencent.js', 'iqiyi.js'].includes(path.basename(args.path))) {
+          const body = contents.slice(contents.indexOf('async getEpisodeDanmu(id)'), contents.indexOf('async getEpisodeDanmuSegments(id)'));
+          if (!body.includes('promises.push(') || !body.includes('await Promise.allSettled(promises);') ||
+              !body.includes('results.some(item => item.status === "rejected")')) {
+            throw new Error('Segment queue adapter no longer matches core: ' + args.path);
+          }
+          const queued = body.replace('promises.push(', 'promises.push(() => ')
+            .replace('await Promise.allSettled(promises);', 'await settleWidgetSegments(promises);');
+          contents = "import { settleWidgetSegments } from '../../forward/stages.js';\n" + contents.replace(body, () => queued);
         }
         if (contents === text) throw new Error('Segment completeness adapter no longer matches core: ' + args.path);
         return { contents, loader: 'js', resolveDir: path.dirname(args.path) };
@@ -219,6 +238,11 @@ export async function httpGetWithStreamCheck(url, options = {}, check) {
 });
 
 const externals = Object.values(result.metafile.outputs).flatMap(output => output.imports);
+if (process.argv.includes('--sizes')) {
+  console.table(Object.entries(Object.values(result.metafile.outputs)[0].inputs)
+    .map(([name, info]) => ({ name, bytes: info.bytesInOutput }))
+    .sort((a, b) => b.bytes - a.bytes).slice(0, 18));
+}
 if (externals.length) throw new Error(`Bundle has runtime imports: ${JSON.stringify(externals)}`);
 const banner = `var WidgetMetadata = ${JSON.stringify(metadata, null, 2)};\n// SPDX-License-Identifier: AGPL-3.0-only\n// Core based on huangxd-/danmu_api; adapted by maoxiaoc.\n`;
 // Each callback gets a private core. Detached host HTTP responses can only
@@ -288,7 +312,10 @@ function getDetailById(params) { return logvarCallback('getDetailById', params);
 function getCommentsById(params) { return logvarCallback('getCommentsById', params); }
 function clearDanmuCache(params) { return logvarCallback('clearDanmuCache', params); }
 `;
-const output = (banner + runtime + '\nfunction createLogvarRuntime() {\n' + result.outputFiles[0].text + '\nreturn LogvarForward;\n}\n' + footer).replace(/[ \t]+$/gm, '');
+const compact = async source => readableForTests ? source : (await transform(source, {
+  target: 'es2020', charset: 'utf8', minify: true,
+})).code;
+const output = (banner + await compact(runtime) + '\nfunction createLogvarRuntime() {\n' + result.outputFiles[0].text + '\nreturn LogvarForward;\n}\n' + await compact(footer)).replace(/[ \t]+$/gm, '');
 const filename = `logvar-${metadata.version}.js`;
 new vm.Script(output, { filename });
 if (readableForTests) {
