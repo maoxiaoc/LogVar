@@ -2,9 +2,14 @@
 
 使用固定导入链接的用户可在 Rex 中刷新模块，检查版本号是否已更新。通过本地文件导入的用户需先切换到固定链接。
 
-当前版本 **1.3.0**，与 Forward 使用同一份 [logvar-1.3.0.js](../dist/logvar-1.3.0.js)。
+当前版本 **1.3.1**，与 Forward 使用同一份 [logvar-1.3.1.js](../dist/logvar-1.3.1.js)。
 
-- [固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js)
+**固定导入与更新链接**
+
+```text
+https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js
+```
+
 - [模块更新记录](../forward/CHANGELOG.md)
 - [配置、缓存、来源标签、加载时间与构建说明](../forward/README.md)
 

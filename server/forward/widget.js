@@ -3,7 +3,8 @@ import metadata from './metadata.js';
 export { preparedNotice } from './cache.js';
 import { searchMedia } from './media-match.js';
 import { acceptsHongguoEpisode, hongguoSeason } from './hongguo.js';
-import { episodeNumber, requestedNumber, selectEpisodeList } from './episode-match.js';
+import { episodeNumber, requestedNumber, selectEpisodeList, playbackCandidates } from './episode-match.js';
+import { beginSearch, searchSnapshot } from './search-recovery.js';
 export { mediaVendor } from './media-match.js';
 import { Globals, globals } from '../danmu_api/configs/globals.js';
 import { Envs } from '../danmu_api/configs/envs.js';
@@ -14,8 +15,8 @@ import { extractEpisodeTitle } from '../danmu_api/utils/common-util.js';
 import { convertToDanmakuJson } from '../danmu_api/utils/danmu-util.js';
 import { MERGE_DELIMITER, alignSourceTimelines } from '../danmu_api/utils/merge-util.js';
 import { stripLinkOffset, applyOffset } from '../danmu_api/utils/offset-util.js';
-import { withStage, collectStage, widgetRequest, logTiming } from './stages.js';
-import { getCached, putCached, clearModuleCache, beginCacheCallback, cacheEpoch, findPrepared, savePrepared } from './cache.js';
+import { withStage, collectStage, widgetRequest, logTiming, sourceFailed } from './stages.js';
+import { getCached, putCached, clearModuleCache, beginCacheCallback, cacheEpoch, findPrepared, savePrepared, cachedParts, bypassCache } from './cache.js';
 import { sha256 } from '../danmu_api/utils/codec-util.js';
 
 const STATE_KEY = `${metadata.id}.state.v1`;
@@ -83,8 +84,9 @@ function originalId(value, kind) {
 async function displaySearchResult(result, params) {
   const hiddenCategory = /\s*【(?:网络放送|韩剧|日剧|美剧|泰剧|国产剧|其他|Renren|[23]D[^】]*)】\s*(?=from\s+\S+\s*$|$)/i;
   const animes = [];
-  for (const anime of result.animes || []) {
-    const prepared = animes.length === 0 ? await prepareCurrentEpisode(anime.animeId, params) : null;
+  const candidates = playbackCandidates(result.animes || [], params, danmuSearchTitle(params), globals.animes);
+  for (const { mediaMatch, ...anime } of candidates) {
+    const prepared = animes.length === 0 ? await prepareCurrentEpisode(anime.animeId, params, true) : null;
     const source = prepared?.source || (params.sourceMode === 'most' ? await loadedWorkSource(anime.animeId, params) : null);
     const title = typeof anime.animeTitle === 'string'
       ? anime.animeTitle.replace(hiddenCategory, ' ')
@@ -109,7 +111,7 @@ function preparedKey(url, title, params) {
   return JSON.stringify([JSON.stringify(normalizeConfig(params)), url, title]);
 }
 
-async function prepareCurrentEpisode(animeId, params) {
+async function prepareCurrentEpisode(animeId, params, newSearch = false) {
   const anime = globals.animes.find(a => String(a.animeId) === String(originalId(animeId, 'anime')));
   if (!anime) return null;
   const token = String(animeId || params.animeId || '').split(':')[5];
@@ -124,7 +126,8 @@ async function prepareCurrentEpisode(animeId, params) {
   }
   const key = preparedKey(episode.url, episode.title, params);
   let prepared = await findPrepared(key);
-  if (!prepared?.comments?.length) prepared = await savePrepared(key, {
+  const retry = prepared?.retryAt <= Date.now() && (newSearch || Date.now() >= prepared.recheckAfter);
+  if (!prepared?.comments?.length || retry || (newSearch && bypassCache(params))) prepared = await savePrepared(key, {
     ...await loadComments(episode.url, episode.title, params, true), episodeId: episode.id,
   });
   return prepared;
@@ -139,13 +142,13 @@ async function preparedComments(commentId, params) {
   if (packet && packet.episodeId !== id) throw new Error('预加载分集不一致，请重新选集。');
   const url = findUrlById(id), title = findTitleById(id);
   const key = preparedKey(url, title, params);
-  if (!packet || packet.key !== key) {
+  if (!packet || packet.key !== key || (packet.retryAt <= Date.now() && Date.now() >= packet.recheckAfter)) {
     if (packet) {
       const [, savedUrl, savedTitle] = JSON.parse(packet.key);
       if (savedUrl !== url || savedTitle !== title) throw new Error('分集来源已改变，请重新选集。');
     }
     const current = await findPrepared(key);
-    if (current?.episodeId === id && current.comments?.length) {
+    if (current?.episodeId === id && current.comments?.length && !(current.retryAt <= Date.now())) {
       recoveryNotice = '已复用当前分集预加载';
       return current.comments;
     }
@@ -345,7 +348,7 @@ export function danmuSearchTitle(params) {
 export function searchDanmu(params = {}) {
   return run(params, async () => {
     const title = danmuSearchTitle(params);
-    const searchKey = ['search', configKey(params), title, params.tmdbId, params.type, params.season];
+    const searchKey = ['search', configKey(params), title, params.tmdbId, params.type, params.season, 'per-source-v1'];
     const redSources = globals.sourceOrderArr.filter(s => s === 'hongguo' || s === 'hongguomanju');
     if (redSources.length) {
       const season = hongguoSeason(params);
@@ -354,7 +357,10 @@ export function searchDanmu(params = {}) {
     }
     const key = JSON.stringify(searchKey);
     const cached = await getCached(key, params);
-    if (cached && restoreCachedState(cached.state)) return displaySearchResult(cached.result, params);
+    if (cached && !(cached.snapshot?.retryAt <= Date.now()) && restoreCachedState(cached.state)) {
+      return displaySearchResult(cached.result, params);
+    }
+    beginSearch(cached?.snapshot);
     const before = { animes: [...globals.animes], episodeIds: [...globals.episodeIds] };
     const result = await withStage('search', async () => {
       const matched = /^https?:\/\//i.test(title) ? null : await searchMedia(params);
@@ -367,10 +373,14 @@ export function searchDanmu(params = {}) {
     if (result.success === false) throw new Error(result.errorMessage || '弹幕搜索失败。');
     keepReturnedState(before, result.animes || []);
     const animes = (result.animes || []).map(anime => ({
-      ...anime, animeTitle: displaySourceNames(anime.animeTitle),
+      ...anime, episodeCount: globals.animes.find(a => a.animeId === anime.animeId)?.links?.length || anime.episodeCount,
+      animeTitle: displaySourceNames(anime.animeTitle),
     }));
     const response = { animes: animes.length || !title ? animes : [{ animeId: EMPTY_ANIME_ID, animeTitle: '😭 未匹配到资源' }] };
-    if (animes.length) await putCached(key, { result: response, state: state() }, 30 * 60 * 1000);
+    const snapshot = searchSnapshot();
+    if (animes.length || snapshot?.retryAt > Date.now()) {
+      await putCached(key, { result: response, state: state(), snapshot }, 30 * 60 * 1000);
+    }
     return displaySearchResult(response, params);
   });
 }
@@ -471,10 +481,12 @@ export async function loadComments(url, title, params = {}, selectionOnly = fals
     return [`${part.source}:${part.id}`, part];
   })).values()].filter(part => enabled.has(part.source));
   const key = JSON.stringify(['comments', configKey(params), url, title]);
-  let results = await getCached(key, params);
-  const fromCache = results !== null;
-  if (!results) results = await withStage('comments', async () => {
-    const tasks = unique.map(part => ({ key: part.source, startedAt: Date.now(), promise: (async () => {
+  const reused = await cachedParts(configKey(params), unique, params);
+  const same = (a, b) => a.source === b.source && a.id === b.id;
+  const missing = unique.filter(part => !reused.some(item => same(item, part)));
+  const fromCache = missing.length === 0;
+  const fetched = fromCache ? [] : await withStage('comments', async () => {
+    const tasks = missing.map(part => ({ key: part.source, startedAt: Date.now(), promise: (async () => {
     try {
       const instance = getSourceByKey(part.source);
       if (!instance) return { ...part, comments: [] };
@@ -490,27 +502,42 @@ export async function loadComments(url, title, params = {}, selectionOnly = fals
       const valid = normalizeSourceComments(instance.formatComments(raw), part.source);
       const duration = valid.reduce((max, item) => Math.max(max, Number(item.p.split(',')[0])), 1);
       const comments = meta.offset ? applyOffset(valid, meta.offset, { usePercent: meta.percent, videoDuration: duration }) : valid;
-      return { ...part, comments };
+      return { ...part, comments, failed: !comments.length && sourceFailed(part.source) };
     } catch (_) {
       console.warn(`[LogVar] ${part.source} 获取失败，继续使用其他来源。`);
       return { ...part, comments: [], failed: true };
     }
     })() }));
     const settled = await collectStage(tasks, (_, result) =>
-      cleanComments(convertToDanmakuJson(result.comments, result.source)).length > 0);
+      cleanComments(convertToDanmakuJson(result.comments, result.source)).length > 0, reused.some(r => r.comments.length));
     return settled.flatMap(item => item.status === 'fulfilled' ? [item.value] : []);
   }, []);
+  const now = Date.now();
+  for (const result of fetched) {
+    result.until = now + 600000;
+    if (!result.comments.length) result.retryAt = result.failed ? 0 : now + 60000;
+  }
+  const available = [...reused, ...fetched];
+  const results = unique.map(part => available.find(item => same(item, part))).filter(Boolean);
   if (fromCache) console.log('[LogVar耗时] ' + JSON.stringify({ phase: 'comments-cache', hit: true, sources: results.map(result => result.source) }));
   // Cache pre-alignment source data so each strategy operates on the same raw
   // batch, without aligning an already shifted cache entry for a second time.
   let cachedRaw = fromCache;
-  if (!fromCache && results.some(result => result.comments.length)) cachedRaw = await putCached(key, results, 10 * 60 * 1000);
+  if (!fromCache && results.some(result => result.comments.length)) {
+    cachedRaw = await putCached(key, results, Math.min(...results.map(r => r.until || now + 600000)) - now);
+  }
   const alignStarted = Date.now();
   alignSourceTimelines(results.map(result => result.comments), results.map(result => result.source), results.map(result => result.id));
   logTiming('align', alignStarted);
   await cacheUnstoredWinner(key, results, cachedRaw);
   const selectionStarted = Date.now();
   const selection = selectCommentResult(results, globals.maxDanmuSource ? 'most' : 'mergeAll');
+  if (results.length < unique.length || results.some(r => !r.comments.length)) {
+    selection.retryAt = results.length < unique.length ? 0 : Math.min(...results.filter(r => !r.comments.length).map(r => r.retryAt || 0));
+    // Let the initial search/detail/playback chain consume one consistent
+    // packet. A new search or a subsequent reload may retry missing parts.
+    selection.recheckAfter = now + 5000;
+  }
   logTiming(globals.maxDanmuSource ? 'compare' : 'merge', selectionStarted, { count: selection.comments.length, source: selection.source });
   await rememberLoadedSource(url, params, selection);
   return selectionOnly ? selection : selection.comments;

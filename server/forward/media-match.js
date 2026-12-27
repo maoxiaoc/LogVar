@@ -5,7 +5,8 @@ import { getImdbepisodes } from '../danmu_api/utils/imdb-util.js';
 import { getSourceMetaByKey } from '../danmu_api/sources/registry.js';
 import { applyMergeLogic } from '../danmu_api/utils/merge-util.js';
 import { storeAnimeIdsToMap } from '../danmu_api/utils/cache-util.js';
-import { collectSearch, markSearchDetails, widgetRequest } from './stages.js';
+import { markSearchDetails, widgetRequest } from './stages.js';
+import { collectSourceResults, reuseSearch } from './search-recovery.js';
 
 function dataOf(response) {
   if (response?.status !== undefined && (response.status < 200 || response.status >= 300)) return null;
@@ -85,18 +86,26 @@ export async function searchMedia(params) {
     const vendors = [...new Map(detail.vendors.map(v => mediaVendor(v, type)).filter(v => v && enabled.includes(v.source))
       .map(v => [`${v.source}:${v.id}`, v])).values()];
     if (!vendors.length) return null;
+    const route = 'media:' + doubanId;
     const tasks = enabled.map(source => {
       const startedAt = Date.now();
       const animes = [];
       const detailStore = markSearchDetails(new Map(), source);
       const promise = (async () => {
+        if (reuseSearch(source, animes, detailStore, route)) return;
         const meta = getSourceMetaByKey(source);
         if (!meta) return;
         for (const vendor of vendors.filter(v => v.source === source)) {
           try {
+            // TMDB's tv category includes animation. Only use an explicit
+            // genre to classify a vendor as animation or live action.
             const seed = { provider: source, mediaId: vendor.id, title: detail.title,
-              year: detail.year, type: type === 'movie' ? '电影' : '电视剧', imageUrl: detail.cover_url || info.image || '' };
+              year: detail.year, type: type === 'movie' ? '电影' : detail.genres?.includes('动画') ? '动画' : 'TV',
+              imageUrl: detail.cover_url || info.image || '' };
             await meta.handleAdapter(meta.instance, [seed], detail.title, animes, detailStore, null);
+            for (const row of animes) {
+              if (String(row.bangumiId) === String(vendor.id)) row.mediaMatch = true;
+            }
           } catch (_) { /* Platform identity failure falls back to this source's title search. */ }
         }
         if (!animes.length) {
@@ -106,7 +115,7 @@ export async function searchMedia(params) {
       })();
       return { key: source, startedAt, animes, detailStore, promise };
     });
-    const settled = await collectSearch(tasks);
+    const settled = await collectSourceResults(tasks, route);
     const animes = [];
     const details = new Map();
     tasks.forEach((task, i) => {

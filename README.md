@@ -9,21 +9,23 @@ Android 当前版本为 **[测试版 14.0.0（14.0.0-beta）](https://github.com
 | 形式 | 适用播放器 / 环境 | 是否需要其他设备运行服务 |
 | --- | --- | --- |
 | Android APP（测试版 14.0.0） | 支持填写兼容自定义弹幕 API 地址的播放器；服务运行于 Android 手机，可供本机或同一局域网设备访问 | 需要 Android 手机运行服务 |
-| 通用模块（1.3.0） | **Forward / Rex 播放器**中支持 JavaScript 弹幕模块的版本，面向 Apple TV / tvOS 使用场景 | 不需要 Android APP、电脑或 NAS 常驻 |
+| 通用模块（1.3.1） | **Forward / Rex 播放器**中支持 JavaScript 弹幕模块的版本，面向 Apple TV / tvOS 使用场景 | 不需要 Android APP、电脑或 NAS 常驻 |
 
 从 1.0.10 起，Forward 和 Rex 导入同一份 JS 文件。模块在播放器内部执行，不是独立 tvOS 应用或后台 HTTP 服务器；不适用于只接受弹幕 API 地址而不支持这类脚本的其他播放器。其他客户端平台未逐一验证，不据此宣称全部兼容。
 
 ## Forward / Rex 模块下载与导入
 
-当前通用版 **1.3.0**。各版本变更见 [完整更新说明](server/forward/CHANGELOG.md)。
+**固定导入与更新链接（Forward / Rex 通用）**
 
-| 播放器 | 当前文件 | 固定导入链接 | 使用说明 |
-| --- | --- | --- | --- |
-| Forward / Rex | [logvar-1.3.0.js](server/dist/logvar-1.3.0.js) | [固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js) | [通用说明](server/forward/README.md) · [Rex 说明](server/rex/README.md) |
+```text
+https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js
+```
 
-通过固定链接导入后，在播放器中刷新 LogVar 模块即可检查新版。若来源为本地文件或带版本号的链接，请先改用固定链接。
+首次使用时，复制上方网址到播放器的模块导入页面。以后刷新 LogVar 模块即可检查更新。若当前来源是本地文件或带版本号的链接，请先用上方网址重新导入一次。
 
-1.3.0 改进腾讯搜索、爱奇艺分季和优酷集号识别，限制腾讯和爱奇艺分片并发。加入缺集、特别篇和配音版本匹配保护，并修复 B 站高级弹幕文本解码。
+当前通用版 **1.3.1** 支持补搜失败来源、补取缺失弹幕，并改进短剧名和同名作品的匹配。升级后若播放器仍显示旧的来源列表，请重新搜索并选择该集。
+
+[下载 1.3.1 文件](https://github.com/maoxiaoc/LogVar/releases/download/widget-v1.3.1/logvar-1.3.1.js) · [通用说明](server/forward/README.md) · [Rex 说明](server/rex/README.md) · [完整更新说明](server/forward/CHANGELOG.md)
 
 累计主要更新：两个播放器合用一份模块；修复去重间隔数字输入；增加自动缓存和完整清理；修复同一集切换策略后复用旧结果及来源标签；增加并发来源收集预算、迟到结果隔离和耗时日志；修复爱奇艺在无计时器环境下的重试异常。已移除本地测试中无法填写参数的“检测完整弹幕流程”入口及代码。
 

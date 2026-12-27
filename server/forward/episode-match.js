@@ -1,3 +1,5 @@
+import { getExplicitSeasonNumber } from '../danmu_api/utils/common-util.js';
+
 const specialMarker = /特别篇|特別篇|番外篇?|(?:^|[^a-z])(?:ova|oad|sp|specials?)(?![a-z])/i;
 const sourceLabel = /^【[^】]+】\s*/;
 
@@ -41,4 +43,31 @@ export function selectEpisodeList(links, workTitle, params) {
   if (numbered.some(([, n]) => n != null)) return { visible: [], selected: null };
   const selected = special ? (visible.length === 1 && number === 1 ? visible[0] : null) : visible[number - 1];
   return { visible: selected ? visible : [], selected: selected || null };
+}
+
+const baseName = name => String(name || '')
+  .replace(/\s*from\s+\S+\s*$/i, '').replace(/【[^】]+】\s*$/, '')
+  .replace(/[(（](?:\d{4}|N\/A)[)）]\s*$/, '')
+  .replace(/(?:第\s*[\d一二三四五六七八九十百]+\s*[季部]|S(?:eason)?\s*\d+)\s*$/i, '')
+  .replace(/[\s:：·]/g, '').toLowerCase();
+
+// Narrow only the playback response, never the stored manual search list.
+export function playbackCandidates(rows, params, query, works) {
+  const season = Number(params.season);
+  if (rows.length < 2 || !requestedNumber(params) || !Number.isInteger(season) || season < 1 ||
+      !(params.seriesName || params.tmdbId) || params.type === 'movie' || params.manual === true) return rows;
+  const target = baseName(query);
+  const year = String(params.year || String(params.seriesName || '').match(/[(（](\d{4})[）)]$/)?.[1] || '');
+  const matches = rows.filter(row => {
+    const title = row.animeTitle || '';
+    const explicit = getExplicitSeasonNumber(title.split('【')[0]);
+    const date = title.match(/[(（](\d{4})[）)]/)?.[1];
+    if (explicit !== null && explicit !== season || /【电影】/.test(title)) return false;
+    if (!row.mediaMatch && (!target || baseName(title) !== target || (year && date && year !== date))) return false;
+    if (!row.mediaMatch && season > 1 && explicit === null) return false;
+    const work = works.find(w => String(w.animeId) === String(row.animeId));
+    return !!selectEpisodeList(work?.links || [], title, params).selected;
+  });
+  const linked = matches.filter(row => row.mediaMatch);
+  return linked.length === 1 ? linked : matches.length === 1 ? matches : rows;
 }

@@ -193,7 +193,7 @@ const RegexStore = {
     /** 内容分类正则 */
     Category: {
         ANIME_KW:        /(动画|TV动画|动漫|日漫|国漫)/,
-        REAL_KW:         /(电视剧|真人剧|综艺|纪录片)/,
+        REAL_KW:         /(电视剧|真人剧|综艺|纪录片|韩剧|日剧|泰剧|美剧|国产剧)/,
         ANIMEKO_SOURCE:  /animeko/i
     },
     /** 相似度计算专用正则 */
@@ -714,7 +714,7 @@ function getSeasonNumber(title, typeDesc = '', aliases = []) {
 function getStrictMediaType(title, typeDesc) {
     const fullText = (title + ' ' + (typeDesc || '')).toLowerCase();
     const hasMovie = fullText.includes('电影');
-    const hasTV    = fullText.includes('电视剧');
+    const hasTV    = /(电视剧|真人剧|韩剧|日剧|美剧|泰剧|国产剧)/.test(fullText);
     if (hasMovie && !hasTV) return 'MOVIE';
     if (hasTV   && !hasMovie) return 'TV';
     return null;
@@ -832,8 +832,7 @@ function checkTheatricalExemption(titleA, titleB, typeDescA, typeDescB) {
 }
 
 /**
- * 检查标题与年份一致性以豁免类型标签差异
- * 例如同一部剧在不同源被标注为"电视剧"与"动漫"，但年份括号内数字一致时可合并。
+ * 检查标题与年份一致性，仅用于兼容无类型冲突的版本差异。
  * 年份不同、N/A 或无年份不触发豁免。
  * @param {string} titleA
  * @param {string} titleB
@@ -870,14 +869,15 @@ function isExactTitleYearMatch(titleA, titleB) {
  * @param {string}  [sourceB='']
  * @returns {boolean} true = 类型冲突，false = 兼容
  */
-function checkMediaTypeMismatch(titleA, titleB, typeDescA, typeDescB, countA, countB, sourceA = '', sourceB = '') {
-    // 标题与年份完全相同时豁免类型标签（如电视剧 vs 动漫）
-    if (isExactTitleYearMatch(titleA, titleB)) return false;
-
+function checkMediaTypeMismatch(titleA, titleB, typeDescA, typeDescB, sourceA = '', sourceB = '') {
     const catA = getContentCategory(titleA, typeDescA, sourceA);
     const catB = getContentCategory(titleB, typeDescB, sourceB);
     // 动漫与真人剧绝对不兼容
     if ((catA === 'REAL' && catB === 'ANIME') || (catA === 'ANIME' && catB === 'REAL')) return true;
+    const mediaA = getStrictMediaType(titleA, typeDescA);
+    const mediaB = getStrictMediaType(titleB, typeDescB);
+    if (mediaA && mediaB && mediaA !== mediaB) return !checkTheatricalExemption(titleA, titleB, typeDescA, typeDescB);
+    if (isExactTitleYearMatch(titleA, titleB)) return false;
 
     // 提取明确的维数属性
     let is3DA = (typeDescA || '').includes('3D');
@@ -903,19 +903,7 @@ function checkMediaTypeMismatch(titleA, titleB, typeDescA, typeDescB, countA, co
     const finalHasDimB = is3DB || is2DB;
     if (finalHasDimA && finalHasDimB && is3DA !== is3DB) return true;
 
-    // TV vs Movie 检测
-    const mediaA = getStrictMediaType(titleA, typeDescA);
-    const mediaB = getStrictMediaType(titleB, typeDescB);
-    if (!mediaA || !mediaB || mediaA === mediaB) return false;
-    // 剧场版结构豁免（如系列剧场版集数差异合理）
-    if (checkTheatricalExemption(titleA, titleB, typeDescA, typeDescB)) return false;
-    const hasValidCounts = countA > 0 && countB > 0;
-    if (hasValidCounts) {
-        const diff = Math.abs(countA - countB);
-        if (diff > 5) return true;
-        return false;
-    }
-    return true;
+    return false;
 }
 
 /**
@@ -1959,6 +1947,17 @@ export function findSecondaryMatches(primaryAnime, secondaryList, collectionAnim
             continue;
         }
 
+        // A short title such as 天赋 is not evidence for merging 绝世天赋.
+        // Do this before episode-count/collection heuristics can override it.
+        const secondaryName = cleanTitleForSimilarity(rawSecTitle);
+        const firstYear = rawPrimaryTitle.match(RegexStore.Clean.YEAR_DIGITS)?.[1];
+        const secondYear = rawSecTitle.match(RegexStore.Clean.YEAR_DIGITS)?.[1];
+        if (cleanPrimarySim.length <= 3 && firstYear && secondYear && firstYear !== secondYear) continue;
+        if (Math.min(cleanPrimarySim.length, secondaryName.length) <= 3 &&
+            cleanPrimarySim !== secondaryName &&
+            !primaryAnime.aliases?.some?.(alias => typeof alias === 'string' && cleanTitleForSimilarity(alias) === secondaryName) &&
+            !secAnime.aliases?.some?.(alias => typeof alias === 'string' && cleanTitleForSimilarity(alias) === cleanPrimarySim)) continue;
+
         const isSecCollection = collectionAnimeIds.has(secAnime.animeId);
         const isAnyCollection = isPrimaryCollection || isSecCollection;
         const isSecIgnoredYear= secAnime.source === 'hanjutv';
@@ -1981,7 +1980,7 @@ export function findSecondaryMatches(primaryAnime, secondaryList, collectionAnim
         }
 
         // ── 媒体类型冲突检测 ─────────────────────────────────────────────
-        if (checkMediaTypeMismatch(rawPrimaryTitle, rawSecTitle, primaryAnime.typeDescription, secAnime.typeDescription, primaryCount, secCount, primaryAnime.source, secAnime.source)) {
+        if (checkMediaTypeMismatch(rawPrimaryTitle, rawSecTitle, primaryAnime.typeDescription, secAnime.typeDescription, primaryAnime.source, secAnime.source)) {
             const pType = getContentCategory(rawPrimaryTitle, primaryAnime.typeDescription, primaryAnime.source);
             const sType = getContentCategory(rawSecTitle,     secAnime.typeDescription,     secAnime.source);
             logReason(rawSecTitle, `媒体类型或维数不匹配 (P:${pType}/${getStrictMediaType(rawPrimaryTitle, primaryAnime.typeDescription)} [${primaryAnime.typeDescription}] vs S:${sType}/${getStrictMediaType(rawSecTitle, secAnime.typeDescription)} [${secAnime.typeDescription}])`);

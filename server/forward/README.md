@@ -1,8 +1,8 @@
 # LogVar Forward / Rex 通用弹幕模块
 
-## 1.3.0 通用版
+## 1.3.1 通用版
 
-Forward 和 Rex 共用 `server/dist/logvar-1.3.0.js`。有明确集号时按集号匹配，缺集时跳过，正片和特别篇分开匹配。合并时隔离不同配音标签。红果目录按 ID 和片名分列压缩，保留目录顺序。
+Forward 和 Rex 共用 `server/dist/logvar-1.3.1.js`。有明确集号时按集号匹配，缺集时跳过，正片和特别篇分开匹配。合并时隔离不同配音标签。红果目录按 ID 和片名分列压缩，保留目录顺序。
 
 播放器使用 [dan-any v3](https://github.com/ani-uni/dan-any)（LGPL-3.0-or-later）的 B 站 Protobuf 输入适配器解码模式 7 高级弹幕，按 UTF-8 读取原生内容。动画效果取决于播放器。普通弹幕沿用原解析路径。
 
@@ -26,9 +26,15 @@ node server/forward/convert-danmu.mjs bili-xml ass input.xml output.ass
 
 ## 下载与导入
 
-[当前版 1.3.0](../dist/logvar-1.3.0.js) · [上一版 1.2.0](../dist/logvar-1.2.0.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
+[当前版 1.3.1](../dist/logvar-1.3.1.js) · [上一版 1.3.0](../dist/logvar-1.3.0.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
 
-[固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js) · [模块更新记录](CHANGELOG.md)
+**固定导入与更新链接**
+
+```text
+https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js
+```
+
+[模块更新记录](CHANGELOG.md)
 
 ## 适用范围与升级
 
@@ -49,7 +55,9 @@ node server/forward/convert-danmu.mjs bili-xml ass input.xml output.ass
 
 ## 缓存与来源标签
 
-成功搜索自动缓存 30 分钟，原始弹幕自动缓存 10 分钟。切换合并／最多模式复用原始数据，并按本次设置重新处理；不显示“缓存策略”参数。
+从 1.3.1 起，成功的搜索结果按来源保留最多 30 分钟，原始弹幕保留最多 10 分钟。搜索或下载明确失败时，下次调用对应阶段会补试缺失来源。正常空搜索结果短暂保留 60 秒，整集无弹幕时允许立即重试。切换合并／最多模式会复用成功的原始弹幕，并按本次设置重新处理。
+
+自动播放时，只有一个作品符合媒体身份或完整片名、季号及目标集时，模块优先返回该作品。仅按标题手动搜索时保留其他候选。升级后若播放器仍使用旧的分集 ID，请重新搜索一次以更新来源列表。
 
 “清理弹幕缓存”会同时删除搜索结果、预加载弹幕、已下载弹幕及来源标签记录，读回校验并更新刷新标记。清理前的旧搜索或弹幕任务不能重新写回有效缓存。日志以 [LogVar缓存] 标注清理范围及结果。保留分集 ID 到 URL 的路由记录，便于旧选择重新获取；它不作为搜索结果或胜出来源缓存使用。
 

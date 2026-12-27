@@ -143,6 +143,28 @@ export async function getCached(key, params) {
   return item ? clone(item.value) : null;
 }
 
+// A recovered search can add a source to an existing episode. Reuse the
+// successful raw parts by exact provider and episode URL, before alignment.
+export async function cachedParts(config, parts, params) {
+  if (bypassCache(params)) return [];
+  await load();
+  const now = Date.now();
+  const wanted = new Set(parts.map(p => p.source + ':' + p.id));
+  const found = [];
+  for (let i = entries.length - 1; i >= 0 && wanted.size; i--) {
+    const entry = entries[i];
+    if (entry.expires <= now || !Array.isArray(entry.value)) continue;
+    let key;
+    try { key = JSON.parse(entry.key); } catch (_) { continue; }
+    if (key?.[0] !== 'comments' || key[1] !== config) continue;
+    for (const item of entry.value) {
+      if (!(item?.comments?.length || item?.retryAt > now) || item.until <= now) continue;
+      if (wanted.delete(item.source + ':' + item.id)) found.push(clone(item));
+    }
+  }
+  return found;
+}
+
 export async function putCached(key, value, ttl) {
   if (String(await Widget.storage.get(EPOCH_KEY) || '0') !== epoch) return false;
   await load();

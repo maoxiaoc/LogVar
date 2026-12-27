@@ -44,6 +44,24 @@ const result = await build({
   plugins: [{
     name: 'forward-host',
     setup(builder) {
+      // Preserve which adapter failed even if it catches the HTTP error.
+      builder.onResolve({ filter: /http-util\.js$/ }, args => {
+        if (!/[\\/]sources[\\/][^\\/]+\.js$/.test(args.importer) &&
+            !/[\\/]forward[\\/]hongguo\.js$/.test(args.importer)) return;
+        const name = path.basename(args.importer, '.js');
+        return { path: name === 'mango' ? 'imgo' : name, namespace: 'source-http' };
+      });
+      builder.onLoad({ filter: /.*/, namespace: 'source-http' }, args => ({
+        loader: 'js', resolveDir: root,
+        contents: `
+          import * as http from './danmu_api/utils/http-util.js';
+          import { trackRequest } from './forward/stages.js';
+          export * from './danmu_api/utils/http-util.js';
+          export const httpGet = trackRequest('${args.path}', http.httpGet);
+          export const httpPost = trackRequest('${args.path}', http.httpPost);
+          export const httpGetWithStreamCheck = trackRequest('${args.path}', http.httpGetWithStreamCheck);
+        `,
+      }));
       builder.onLoad({ filter: /[\\/]forward[\\/]metadata\.js$/ }, () => ({
         contents: 'export default WidgetMetadata;', loader: 'js',
       }));
@@ -187,11 +205,13 @@ DandanSource.prototype.getEpisodes = async function(id) {
         const contents = text
           .replace('const isolatedDetailStore = new Map();', 'const isolatedDetailStore = markSearchDetails(new Map(), key);')
           .replace('const sourceSearchMap = {};', 'const sourceSearchMap = {}; const sourceStartedAt = {};')
-          .replace('const args = meta.extraSearchArgs', 'sourceStartedAt[source] = Date.now(); const args = meta.extraSearchArgs')
+          .replace('const args = meta.extraSearchArgs', 'sourceStartedAt[source] = Date.now(); if (reusable(source)) { sourceSearchMap[source] = Promise.resolve(); continue; } const args = meta.extraSearchArgs')
+          .replace('resultData[source] = searchResult;', 'if (reuseSearch(source, isolatedAnimes, isolatedDetailStore)) return; resultData[source] = searchResult;')
           .replace('return { key: source, animes: isolatedAnimes', 'return { key: source, startedAt: sourceStartedAt[source], animes: isolatedAnimes')
-          .replace('await collectSearchTasks(pipelineTasks, searchScope)', "await collectSearch(pipelineTasks).then(results => { searchScope.closed = true; return { results, partial: results.some(item => item.status === 'rejected') }; })");
-        if (contents === text || !contents.includes('await collectSearch(pipelineTasks)')) throw new Error('Search stage adapter no longer matches core');
-        return { contents: `import { collectSearch, markSearchDetails } from ${JSON.stringify(path.join(root, 'forward/stages.js'))};\n` + contents,
+          .replace('await collectSearchTasks(pipelineTasks, searchScope)', "await collectSourceResults(pipelineTasks).then(results => { searchScope.closed = true; return { results, partial: results.some(item => item.status === 'rejected') }; })");
+        if (!contents.includes('await collectSourceResults(pipelineTasks)') || !contents.includes('reuseSearch(source,') || !contents.includes('reusable(source)')) throw new Error('Search stage adapter no longer matches core');
+        return { contents: `import { markSearchDetails } from '../../forward/stages.js';
+          import { collectSourceResults, reusable, reuseSearch } from '../../forward/search-recovery.js';\n` + contents,
           loader: 'js', resolveDir: path.dirname(args.path) };
       });
       builder.onLoad({ filter: /[\\/]cache-util\.js$/ }, async args => {

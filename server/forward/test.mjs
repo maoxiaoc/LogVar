@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { playbackCandidates } from './episode-match.js';
 import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 import { brotliCompressSync } from 'node:zlib';
@@ -59,6 +60,19 @@ function host(store = new Map(), respond = async () => { throw new Error('Unexpe
 }
 
 const h = host();
+
+{
+  const ctx = { title: '天赋', seriesName:'天赋', episode:'2', season:'1', year:'2026' };
+  const works = ['绝世天赋(2024)【动漫】', '天赋(2026)【韩剧】', '天赋(2017)【电视剧】', '天赋 第二季(2026)【韩剧】']
+    .map((name, animeId) => ({ animeId, animeTitle:name+'from 人人', links:[{title:'第2集'}] }));
+  const pick = (params, rows = works) => playbackCandidates(rows, params, '天赋', works);
+  assert.deepEqual(pick(ctx), [works[1]]);
+  assert.equal(pick({ title: '天赋' }).length, works.length);
+  assert.equal(pick({...ctx,year:''}).length, works.length, 'Unresolved same-name years remain selectable');
+  assert.equal(pick({...ctx,episode:'3'}).length, works.length);
+  assert.deepEqual(pick({...ctx,season:'2'}), [works[3]]);
+  assert.equal(pick({...ctx,manual:true}).length, works.length);
+}
 
 {
   const fixture = host(new Map(), undefined, false, undefined,
@@ -142,7 +156,14 @@ const h = host();
   assert.equal(choose('0', '3').selected, null);
   const primary = { animeId: 12, animeTitle: '样本（国语版）', source: 'bilibili', episodeCount: 3 };
   const secondary = { ...primary, animeId: 13, source: 'tencent', animeTitle: '样本（粤语版）' };
-  assert.equal(sample.context.findSecondaryMatches(primary, [secondary]).length, 0);
+  const compare = (a,b) => sample.context.findSecondaryMatches(a, [b], new Set(), [b.source]);
+  assert.equal(compare(primary, secondary).length, 0);
+  const tv = { ...primary, source:'hanjutv', animeTitle:'天赋(2026)【韩剧】from hanjutv', typeDescription:'韩剧' };
+  for (const [name, type] of [['绝世天赋','动漫'], ['天赋','动漫'], ['天赋','电影'], ['天赋无限','电视剧']]) {
+    const other = { ...secondary, animeTitle: name + '(2026)【' + type + '】from tencent', typeDescription:type };
+    assert.equal(compare(tv, other).length, 0);
+    assert.equal(compare(other, tv).length, 0);
+  }
   const plain = { animeTitle: '样本' };
   const compatible = sample.context.compatibleDubMatches;
   assert.deepEqual(compatible(plain, [primary, secondary, plain]), [plain]);
@@ -459,7 +480,7 @@ const details = await detailing.context.getDetailById({ ...lifecycleParams, anim
 assert.equal(details.length, 1);
 assert.match(details[0].episodeTitle, /【弹弹】/);
 assert.deepEqual(JSON.parse(lifecycleStore.get(stateKey)), storedSearch, 'Display mapping must not mutate internal titles, IDs or URLs');
-const labelReload = host(lifecycleStore, () => assert.fail('Strategy labels must refresh without refetching'));
+const labelReload = host(lifecycleStore, lifecycleResponse);
 const mostSearch = await labelReload.context.searchDanmu({...lifecycleParams,sourceMode:'most'});
 assert.ok(!mostSearch.animes[0].animeTitle.includes('from '),'Unknown series winner must not display candidate sources');
 const mostDetails = await labelReload.context.getDetailById({...lifecycleParams,animeId:search.animes[0].animeId,sourceMode:'most'});
@@ -469,6 +490,8 @@ const mergedAgain = await labelReload.context.searchDanmu({...lifecycleParams,so
 assert.match(mergedAgain.animes[0].animeTitle,/from 弹弹$/);
 assert.match((await labelReload.context.getDetailById({...lifecycleParams,animeId:search.animes[0].animeId,sourceMode:'mergeAll'}))[0].episodeTitle,/【弹弹】/);
 assert.deepEqual(JSON.parse(lifecycleStore.get(stateKey)),storedSearch,'Strategy labels are presentation only');
+assert.ok(labelReload.requests.length && labelReload.requests.every(r => r.url.includes('qq.com')),
+  'A transport error swallowed by the provider must only retry that provider');
 const commenting = host(lifecycleStore, lifecycleResponse, false);
 const fullResult = await commenting.context.getCommentsById({ ...lifecycleParams, commentId: details[0].episodeId });
 assert.equal(fullResult.count, 1);
@@ -694,6 +717,54 @@ const fixtureStore = () => new Map([[stateKey, JSON.stringify({ animes: [], epis
 })]]);
 const three = { enabledSources: 'dandan,tencent,imgo', groupMinute: 0 };
 
+// Recover a failed search and later a failed download without refreshing the
+// healthy provider. Persist between separate player invocations.
+{
+  const time = clock(), storage = new Map();
+  let state = 'offline';
+  const params = { title:'天赋', seriesName:'天赋', season:'1', episode:'1',
+    enabledSources:'dandan,tencent', sourceMode:'mergeAll' };
+  const respond = input => {
+    const {pathname} = new URL(input);
+    if (pathname === '/search/tencent' && state === 'offline') throw Error('search offline');
+    if (pathname === '/comments/tencent' && state === 'download') throw Error('download offline');
+    if (pathname.startsWith('/search/')) return ok([{}]);
+    if (pathname.startsWith('/comments/')) return ok([dataComment(2, pathname)]);
+    return ok({});
+  };
+  async function playback() {
+    const app = host(storage, respond, time.api, undefined, fixtureSources);
+    const {animes:[work]} = await app.context.searchDanmu(params);
+    const [ep] = await app.context.getDetailById({...params, animeId:work.animeId});
+    const {count} = await app.context.getCommentsById({...params, commentId:ep.episodeId});
+    return {count, title:work.animeTitle, paths:app.requests.map(r=>new URL(r.url).pathname)};
+  }
+  assert.equal((await playback()).count,1);
+  state = 'download';
+  const incomplete = await playback();
+  assert.equal(incomplete.count,1);
+  assert.deepEqual(incomplete.paths, ['/search/tencent','/details/tencent','/comments/tencent']);
+  state = 'ok';
+  const recovered = await playback();
+  assert.deepEqual(recovered.paths, ['/comments/tencent']);
+  assert.equal(recovered.count,2);
+  assert.match(recovered.title,/from (弹弹&腾讯|腾讯&弹弹)$/);
+  assert.deepEqual((await playback()).paths, []);
+}
+
+{
+  const time = clock();
+  const app = host(new Map(), input => ok(input.includes('tencent') ? [] : [{}]), time.api, undefined, fixtureSources);
+  const p = { title:'正常空列表',enabledSources:'dandan,tencent' };
+  await app.context.searchDanmu(p);
+  const n = app.requests.length;
+  await app.context.searchDanmu(p);
+  assert.equal(app.requests.length,n);
+  await time.advance(60001);
+  await app.context.searchDanmu(p);
+  assert.deepEqual(app.requests.slice(n).map(r=>new URL(r.url).pathname), ['/search/tencent']);
+}
+
 // First-render contract: the player receives its final work/episode titles
 // before playback. It need not refresh or reselect to learn the true source.
 for (const sourceMode of ['most','mergeAll']) {
@@ -707,7 +778,7 @@ for (const sourceMode of ['most','mergeAll']) {
   },true,undefined,fixtureSources);
   const params={title:'铁拳教育',sourceMode,enabledSources:'iqiyi,tencent',groupMinute:0,episode:3};
   const config={...module.api.normalizeConfig(params)};delete config.MAX_DANMU_SOURCE;
-  const key=JSON.stringify(['search',JSON.stringify(config),params.title,undefined,undefined,undefined]);
+  const key=JSON.stringify(['search',JSON.stringify(config),params.title,undefined,undefined,undefined,'per-source-v1']);
   module.store.set(`${metadata.id}.cache.v1`,JSON.stringify([{key,expires:Date.now()+1800000,value:{result:{animes:[{animeId:778,animeTitle:saved.animes[0].animeTitle}]},state:saved}}]));
   const found=await module.context.searchDanmu(params);
   assert.equal(found.animes[0].animeTitle, sourceMode === 'most' ? '铁拳教育(2026) from 腾讯' : '铁拳教育(2026) from iqiyi&腾讯');
@@ -743,7 +814,7 @@ assert.equal(h.api.displayModeTitle('【iqiyi&tencent】 第3集','mergeAll','te
   }));
   const module = host(new Map(), () => assert.fail('Cached title formatting must not request data'));
   const { MAX_DANMU_SOURCE, ...config } = module.api.normalizeConfig(params);
-  const key = JSON.stringify(['search', JSON.stringify(config), params.title, undefined, undefined, undefined]);
+  const key = JSON.stringify(['search', JSON.stringify(config), params.title, undefined, undefined, undefined, 'per-source-v1']);
   const state = { animes, episodeNum: 10001, episodeIds: [] };
   module.store.set(`${metadata.id}.cache.v1`, JSON.stringify([{
     key, expires: Date.now() + 1800000, value: { result: { animes }, state },
@@ -771,7 +842,7 @@ assert.equal(h.api.displayModeTitle('【iqiyi&tencent】 第3集','mergeAll','te
   const config = {...labels.api.normalizeConfig(params)};
   delete config.MAX_DANMU_SOURCE;
   const searchParams = {...params,title:'我不是大师'};
-  const searchKey = JSON.stringify(['search',JSON.stringify(config),searchParams.title,undefined,undefined,undefined]);
+  const searchKey = JSON.stringify(['search',JSON.stringify(config),searchParams.title,undefined,undefined,undefined,'per-source-v1']);
   labels.store.set(`${metadata.id}.cache.v1`,JSON.stringify([{key:searchKey,expires:time.now+1800000,
     value:{result:{animes:[{animeId:770,animeTitle:saved.animes[0].animeTitle}]},state:saved}}]));
   assert.ok(!(await labels.context.searchDanmu(searchParams)).animes[0].animeTitle.includes('from '));
@@ -948,16 +1019,19 @@ for (const sourceMode of ['mergeAll', 'most']) {
   await time.advance(1); await task;
   assert.equal(result.count, sourceMode === 'most' ? 3 : 4);
   const count = timed.requests.length;
-  const other = await timed.context.getCommentsById({ ...three, commentId: 10002, sourceMode: sourceMode === 'most' ? 'mergeAll' : 'most' });
+  const retry = timed.context.getCommentsById({ ...three, commentId: 10002, sourceMode: sourceMode === 'most' ? 'mergeAll' : 'most' });
+  await time.advance(10000);
+  const other = await retry;
   assert.equal(other.count, sourceMode === 'most' ? 4 : 3);
-  assert.equal(timed.requests.length, count);
+  assert.equal(timed.requests.length, count + 1, 'Only the missing source should be retried');
+  assert.ok(timed.requests.at(-1).url.includes('/imgo'));
   await time.advance(600001);
   const expired = timed.context.getCommentsById({ ...three, commentId: 10002 });
   await time.advance(11000); await expired;
-  assert.equal(timed.requests.length, count + 3, '10min cache must expire');
+  assert.equal(timed.requests.length, count + 4, '10min cache must expire');
   const refresh = timed.context.getCommentsById({ ...three, commentId: 10002, cacheMode: 'refresh' });
   await time.advance(11000); await refresh;
-  assert.equal(timed.requests.length, count + 6, 'manual refresh must bypass cache');
+  assert.equal(timed.requests.length, count + 7, 'manual refresh must bypass cache');
 }
 
 // Empty comments do not start a window; a host that never settles is bounded

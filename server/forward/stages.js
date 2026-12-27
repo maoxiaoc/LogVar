@@ -2,6 +2,23 @@
 // One module instance belongs to one callback; a closed instance is never reused.
 export const LIMITS = Object.freeze({ search: 5000, comments: 10000, total: 30000, request: 15000 });
 let active;
+export const sourceFailed = source => !!active?.failures.has(source);
+
+// Some adapters turn network failures into []. Keep the transport signal
+// separate from a successful request which genuinely returned no records.
+export function trackRequest(source, request) {
+  return async (...args) => {
+    const stage = active;
+    try {
+      const response = await request(...args);
+      if (response?.status >= 400 && response.status !== 404) stage?.failures.add(source);
+      return response;
+    } catch (error) {
+      stage?.failures.add(source);
+      throw error;
+    }
+  };
+}
 const expired = () => new Error('本轮来源等待已结束。');
 const timers = () => globalThis.__LOGVAR_HAS_TIMERS__;
 const stageExpired = stage => stage && (stage.closed || Date.now() >= stage.deadline);
@@ -94,7 +111,7 @@ function close(stage) {
 
 export async function withStage(kind, operation, empty) {
   const startedAt = Date.now();
-  const stage = { kind, startedAt, deadline: startedAt + LIMITS.total, requests: new Set(), inflight: new Map(), closed: false };
+  const stage = { kind, startedAt, deadline: startedAt + LIMITS.total, requests: new Set(), inflight: new Map(), failures: new Set(), closed: false };
   active = stage;
   if (!timers()) {
     console.warn('[LogVar] 宿主无计时器；仅在请求返回时检查预算，在途请求由播放器结束，不能保证5秒/10秒窗口或30秒上限。');
@@ -111,13 +128,14 @@ export async function withStage(kind, operation, empty) {
   finally { clearTimeout(timer); close(stage); logTiming(kind, startedAt, { timers: true }); }
 }
 
-export function collectStage(tasks, ready) {
+export function collectStage(tasks, ready, hasCachedResult = false) {
   const stage = active;
   if (!stage) return Promise.allSettled(tasks.map(task => task.promise));
   return new Promise(resolve => {
     const results = tasks.map(() => ({ status: 'rejected', reason: expired() }));
     const completed = new Set();
-    let ended = false, timer, firstReady = false;
+    let ended = false, timer, firstReady = hasCachedResult;
+    if (firstReady) stage.deadline = Math.min(stage.deadline, Date.now() + LIMITS[stage.kind]);
     const logged = new Set();
     const record = (i, result, value) => {
       if (logged.has(i)) return;
