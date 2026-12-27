@@ -4,7 +4,7 @@ import { trace, sourceStatus } from '../utils/playback.js';
 import { collectCommentGroups, fetchSingleComments } from '../utils/comment-deadline.js';
 import { collectSearchTasks } from '../utils/search-deadline.js';
 import { globals } from '../configs/globals.js';
-import { getPageTitle, jsonResponse, httpGet, sourceLogContext, runWithHttpCache, httpCacheContext } from '../utils/http-util.js';
+import { getPageTitle, jsonResponse, httpGet, sourceLogContext, runWithHttpCache, httpCacheContext, observeSourceRequests } from '../utils/http-util.js';
 import { log } from '../utils/log-util.js'
 import { simplized } from '../utils/zh-util.js';
 import { setRedisKey, updateRedisCaches } from "../utils/redis-util.js";
@@ -65,6 +65,9 @@ const tmdbSource = getSourceByKey('tmdb');
 // 用于聚合请求的去重Map
 const PENDING_DANMAKU_REQUESTS = new Map();
 const PARTIAL_COMMENT_LISTS = new WeakSet();
+const RETRYABLE_COMMENT_LISTS = new WeakSet();
+const EMPTY_SOURCE_TTL_MS = 60000;
+const androidSourceRecovery = () => process.env.LOGVAR_ANDROID === "1" && !globals.sourceCheck;
 
 export function resolveCommentCacheKey(url) {
   const value = String(url || "");
@@ -447,7 +450,8 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
   let queryTitle = danmuSearchTitle({ ...params, title: params.keyword || params.title });
   const generation = globals.searchCache.generation;
   let complete = true;
-  const canCacheSearch = () => !globals.sourceCheck && complete && generation === globals.searchCache.generation;
+  const canStoreSearch = () => !globals.sourceCheck && generation === globals.searchCache.generation;
+  const canCacheSearch = () => complete && canStoreSearch();
   trace({ title: queryTitle });
 
   // 搜索词杂音清理：移除画质/配音/版本等杂音词后再提交源站搜索
@@ -497,7 +501,7 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
   let cachedResults = forceRefresh || globals.sourceCheck ? null : getSearchCache(cacheKey, requestAnimeDetailsMap);
 
   // 如果带季度的特定缓存未命中，尝试获取不带季度的通用搜索缓存
-  if (!globals.sourceCheck && cachedResults === null && querySeason !== null) {
+  if (!forceRefresh && !globals.sourceCheck && cachedResults === null && querySeason !== null) {
     const genericCachedResults = getSearchCache(queryTitle, requestAnimeDetailsMap);
     if (genericCachedResults !== null && !genericCachedResults.some(isRed)) {
       log("info", `[system] [searchAnime] Cache miss for ${cacheKey}, fallback to generic cache for ${queryTitle}`);
@@ -714,33 +718,37 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
     log("info", `[system] [LogVar-API] Search sourceOrderArr: ${globals.sourceOrderArr}`);
 
     // 存储各源搜索结果的容器，供S2+季度扩展逻辑读取
-    const resultData = {};
+    const resultData = Object.create(null);
 
-    // 源Key到对应搜索Promise的映射：统一从注册表查实例与日志标签，新增源无需改此处分发
-    const sourceSearchMap = {};
-    for (const source of globals.sourceOrderArr) {
-      const meta = getSourceMetaByKey(source);
-      if (!meta) {
-        log("warn", `[system] [LogVar-API] 未注册的源键 "${source}"，已跳过`);
-        continue;
-      }
-      const args = meta.extraSearchArgs ? [queryTitle, preferAnimeId, preferSource] : [queryTitle];
-      sourceSearchMap[source] = sourceLogContext.run(meta.logName, () => meta.instance.search(...args));
-    }
-
-    // 构建逐源管道：每个源 search 完成后，通过 executeSourceHandlers 处理 handleAnimes
-    // 传入仅含当前源数据的 resultData，使 executeSourceHandlers 仅处理该源
+    const recover = androidSourceRecovery();
+    const sourceCache = globals.searchCache;
+    // Source-local data is saved before merge logic rewrites titles and links.
     const searchScope = { closed: false, startedAt: Date.now() };
-    const pipelineTasks = globals.sourceOrderArr.map(source => {
-      const isolatedAnimes = [];
-      const isolatedDetailStore = new Map();
-      isolatedDetailStore.__searchScope = searchScope;
-      const pipelinePromise = sourceSearchMap[source].then(async searchResult => {
+    const pipelineTasks = globals.sourceOrderArr.flatMap(source => {
+      const meta = getSourceMetaByKey(source);
+      if (!meta) return [];
+
+      const key = JSON.stringify(['source-search', cacheKey, source, preferAnimeId, preferSource]);
+      const saved = recover ? sourceCache.get(key) : undefined;
+      const reusable = !forceRefresh && saved?.expiresAt > Date.now() ? saved : null;
+      const animes = [];
+      const detailStore = new Map();
+      detailStore.__searchScope = searchScope;
+      const promise = observeSourceRequests(() => sourceLogContext.run(meta.logName, async () => {
+        if (reusable) {
+          const { raw, rows, details } = structuredClone(reusable.data);
+          resultData[source] = raw;
+          for (const anime of details) addAnime(anime, detailStore);
+          animes.push(...rows);
+          return;
+        }
+        const args = meta.extraSearchArgs ? [queryTitle, preferAnimeId, preferSource] : [queryTitle];
+        const raw = await meta.instance.search(...args);
         if (searchScope.closed) return;
-        resultData[source] = searchResult;
-        await executeSourceHandlers({ [source]: searchResult }, queryTitle, isolatedAnimes, isolatedDetailStore, querySeason, preferAnimeId, preferSource);
-      });
-      return { key: source, animes: isolatedAnimes, detailStore: isolatedDetailStore, promise: pipelinePromise };
+        resultData[source] = raw;
+        await executeSourceHandlers({ [source]: raw }, queryTitle, animes, detailStore, querySeason, preferAnimeId, preferSource);
+      }));
+      return [{ key: source, animes, detailStore, promise, cacheKey: key, saved, reusable }];
     });
 
     // 并发执行所有逐源管道，每个管道内部 search 完成后立即衔接 handleAnimes
@@ -749,9 +757,24 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
     complete = !searchPartial && pipelineResults.every(r => r.status === 'fulfilled');
     for (const [i, task] of pipelineTasks.entries()) {
       const result = pipelineResults[i];
-      sourceStatus(task.key, result.status === 'rejected'
+      const positive = task.animes.length > 0 && task.detailStore.size > 0;
+      const failed = result.status === "rejected" || (!positive && (result.value.failed || task.animes.length > 0));
+      if (recover) {
+        // An aggregate cache hit must not hide a missing or short-lived empty source.
+        if (failed || !positive) complete = false;
+        if (!failed && !task.reusable && canStoreSearch() && sourceCache.get(task.cacheKey) === task.saved) {
+          const timestamp = Date.now();
+          const ttl = globals.searchCacheMinutes * 60000;
+          sourceCache.set(task.cacheKey, {
+            timestamp,
+            expiresAt: timestamp + (positive ? ttl : Math.min(ttl, EMPTY_SOURCE_TTL_MS)),
+            data: structuredClone({ raw: resultData[task.key], rows: task.animes, details: [...task.detailStore.values()] }),
+          });
+        }
+      }
+      sourceStatus(task.key, failed
         ? (result.reason?.message === '来源等待超时' ? '超时' : '请求失败')
-        : task.animes.length ? '匹配 ' + task.animes.length + ' 部' : '未匹配');
+        : positive ? '匹配 ' + task.animes.length + ' 部' : '未匹配');
     }
     trace({ searchMs: Date.now() - searchScope.startedAt });
     // 超时管道可能已提供原始搜索数据但尚未完成解析，避免后续跨季扩展再次等待它。
@@ -788,7 +811,7 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
     }
 
     // 缓存首季/默认请求结果，剥离附加链接
-    if (curAnimes.length > 0 && canCacheSearch()) {
+    if (!recover && curAnimes.length > 0 && canCacheSearch()) {
       setSearchCache(cacheKey, curAnimes.map(({ links, ...pureAnime }) => pureAnime), requestAnimeDetailsMap);
     }
 
@@ -847,7 +870,7 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
             for (let s = expansionStart; s <= expansionEnd; s++) {
               const seasonAnimes = [];
               await executeSourceHandlers({ [source]: resultData[source] }, queryTitle, seasonAnimes, requestAnimeDetailsMap, s, preferAnimeId, preferSource);
-              if (seasonAnimes.length > 0 && canCacheSearch()) {
+              if (!recover && seasonAnimes.length > 0 && canCacheSearch()) {
                 setSearchCache(`${queryTitle}_S${s}`, seasonAnimes.map(({ links, ...pureAnime }) => pureAnime), requestAnimeDetailsMap);
               }
               sourceResults.push(seasonAnimes);
@@ -2435,87 +2458,57 @@ async function fetchMergedComments(url, animeTitle, commentId) {
     return cached;
   }
 
-  const stats = {};
-  
-  // 2. 构建任务工厂（延迟启动，到分组后再执行）
-  const taskFactories = partMetas.map((meta) => {
-    return async () => {
-    const sourceName = meta.logicalSource;
-    const sourceLabel = meta.sourceLabel || meta.logicalSource;
-    const realId = meta.realId;
+  const recover = androidSourceRecovery();
+  const sourceCache = globals.commentCache;
+  const generation = sourceCache.generation;
+  const keys = partMetas.map(meta => JSON.stringify([
+    'source-comments', meta.logicalSource, meta.realId, meta.manualOffset, meta.manualOffsetPercent,
+    meta.logicalSource === 'dandan' ? parts : null,
+    globals.hongguoMergeAllEpisodes
+  ]));
+  const reused = new Set();
+  const taskFactories = partMetas.map((meta, index) => async () => {
+    const { logicalSource, realId, manualOffset, manualOffsetPercent } = meta;
+    const sourceLabel = meta.sourceLabel || logicalSource;
+    const source = getSourceByKey(logicalSource);
+    if (!source || !realId) return [];
 
-    if (!sourceName || !realId) return [];
-
-    // 构建去重Key
-    const pendingKey = `${globals.commentCache.generation}:${sourceName}:${realId}:${meta.manualOffset}:${meta.manualOffsetPercent}`;
-
-    // 检查是否有正在进行的相同请求（请求合并）
-    if (PENDING_DANMAKU_REQUESTS.has(pendingKey)) {
-        log("info", `[merge] 复用正在进行的请求: ${pendingKey}`);
-        try {
-            const list = await PENDING_DANMAKU_REQUESTS.get(pendingKey);
-            return list || [];
-        } catch (e) {
-            return [];
-        }
+    const key = keys[index];
+    const saved = recover ? sourceCache.get(key) : null;
+    if (saved?.expiresAt > Date.now()) {
+      reused.add(index);
+      return structuredClone(saved.data);
     }
 
-    // 定义请求任务
-    const fetchTask = sourceLogContext.run(getLogNameByKey(sourceName), async () => {
-        const sourceInstance = getSourceByKey(sourceName);
+    const pendingKey = JSON.stringify([generation, key, globals.sourceCheck || null]);
+    let task = PENDING_DANMAKU_REQUESTS.get(pendingKey);
+    if (!task) {
+      task = observeSourceRequests(() => sourceLogContext.run(getLogNameByKey(logicalSource), async () => {
+        const resolvedId = logicalSource === 'bilibili' && String(realId).includes('b23.tv')
+          ? await bilibiliSource.resolveB23Link(realId) : realId;
+        const raw = await source.getEpisodeDanmu(resolvedId, parts);
+        let formatted = source.formatComments(raw);
+        if (!Array.isArray(formatted)) throw new Error('Invalid comment list');
 
-        if (sourceInstance) {
-          try {
-            // b23.tv 短链需要先解析为完整 BV URL
-            let resolvedId = realId;
-            if (sourceName === 'bilibili' && String(resolvedId).includes('b23.tv')) {
-              resolvedId = await bilibiliSource.resolveB23Link(resolvedId);
-            }
-            // 获取原始数据 -> 格式化
-            const raw = await sourceInstance.getEpisodeDanmu(resolvedId, parts);
-            let formatted = sourceInstance.formatComments(raw);
-            log("info", `[${sourceLabel}] 获取弹幕 ${formatted.length} 条`);
-            
-            // 应用手动偏移值
-            if (meta.manualOffset && formatted && Array.isArray(formatted)) {
-              if (meta.manualOffsetPercent) {
-                const maxTime = Math.max(...formatted.map(d => parseFloat(String(d.p).split(',')[0]) || 0), 0);
-                formatted = applyOffset(formatted, meta.manualOffset, { usePercent: true, videoDuration: maxTime || 1 });
-                log("info", `[${sourceLabel}] 应用百分比偏移 ${meta.manualOffset}s (时长=${maxTime}s)`);
-              } else {
-                formatted = applyOffset(formatted, meta.manualOffset);
-                log("info", `[${sourceLabel}] 应用手动偏移 ${meta.manualOffset}s`);
-              }
-            }
-            
-            // 给合并工具里的每一条弹幕打上独立的原始源标签
-            if (formatted && Array.isArray(formatted)) {
-                formatted.forEach(item => {
-                    if (!item._sourceLabel) item._sourceLabel = sourceLabel;
-                });
-            }
-
-            stats[sourceLabel] = formatted.length;
-            return formatted;
-          } catch (e) {
-            log("error", `[merge] 获取 ${sourceLabel} 失败: ${e.message}`);
-            stats[sourceLabel] = 0;
-            return [];
-          }
+        if (manualOffset) {
+          const duration = manualOffsetPercent
+            ? formatted.reduce((max, item) => Math.max(max, parseFloat(String(item.p).split(',')[0]) || 0), 0) : 0;
+          formatted = applyOffset(formatted, manualOffset, {
+            usePercent: manualOffsetPercent, videoDuration: duration || 1
+          });
         }
-        return [];
-    });
-
-    // 将任务加入队列
-    PENDING_DANMAKU_REQUESTS.set(pendingKey, fetchTask);
+        return formatted.map(item => item._sourceLabel ? item : { ...item, _sourceLabel: sourceLabel });
+      })).finally(() => PENDING_DANMAKU_REQUESTS.delete(pendingKey));
+      PENDING_DANMAKU_REQUESTS.set(pendingKey, task);
+    }
 
     try {
-        return await fetchTask;
-    } finally {
-        // 任务完成后移除队列
-        PENDING_DANMAKU_REQUESTS.delete(pendingKey);
+      const { value, failed } = await task;
+      return { data: structuredClone(value), failed };
+    } catch (error) {
+      log("error", `[merge] 获取 ${sourceLabel} 失败: ${error.message}`);
+      return { data: [], failed: true };
     }
-    };
   });
 
   // 按平台分组执行：同平台（sourceName 相同）任务串行执行，每个间隔 1 秒，防止短时间内对同一个平台发起多次并发请求触发风控；不同平台仍并行执行。
@@ -2526,27 +2519,25 @@ async function fetchMergedComments(url, animeTitle, commentId) {
     if (!sourceGroups.has(src)) sourceGroups.set(src, []);
     sourceGroups.get(src).push({ factory, index: i });
   });
-  let results, commentPartial = false;
-  if (globalThis.__FORWARD_WIDGET__ === true) {
-  const { mapLimited } = await import('../utils/mobile-resources.js');
-  const indexedResults = await mapLimited(
-    Array.from(sourceGroups.values()), globalThis.process?.env?.LOGVAR_ANDROID === '1' ? 2 : Math.max(1, sourceGroups.size), async (group) => {
-      const items = [];
-      for (let j = 0; j < group.length; j++) {
-        items.push({ index: group[j].index, data: await group[j].factory() });
-        if (j < group.length - 1) await new Promise(r => setTimeout(r, 1000));
-      }
-      return items;
+  const groups = Array.from(sourceGroups.values());
+  const limit = process.env.LOGVAR_ANDROID === '1' ? 2 : Math.max(1, groups.length);
+  const { values: results, partial: commentPartial, successful, failed } =
+    await collectCommentGroups(groups, partMetas.length, limit);
+  // Real empty lists have a shorter TTL. Rebuild the aggregate on the next
+  // request so its longer cache cannot hide new data from those sources.
+  const retryable = recover && (commentPartial || results.some(list => !list.length));
+  if (retryable && results.some(list => list.length) && generation === sourceCache.generation) {
+    for (const index of successful) {
+      if (reused.has(index)) continue;
+      const data = structuredClone(results[index]);
+      const timestamp = Date.now();
+      const ttl = globals.commentCacheMinutes * 60000;
+      sourceCache.set(keys[index], {
+        timestamp,
+        expiresAt: timestamp + (data.length ? ttl : Math.min(ttl, EMPTY_SOURCE_TTL_MS)),
+        data,
+      });
     }
-  );
-  results = indexedResults.flat().sort((a, b) => a.index - b.index).map(x => x.data);
-  
-  } else {
-    const groups = Array.from(sourceGroups.values());
-    const limit = globalThis.process?.env?.LOGVAR_ANDROID === '1' ? 2 : Math.max(1, groups.length);
-    const collected = await collectCommentGroups(groups, partMetas.length, limit);
-    results = collected.values;
-    commentPartial = collected.partial;
   }
 
   // 调用以dandan为基准的跨源时间轴对齐函数（仅当存在 dandan 源时执行）
@@ -2600,16 +2591,17 @@ async function fetchMergedComments(url, animeTitle, commentId) {
   }
 
   for (const [i, meta] of partMetas.entries()) {
-    sourceStatus(meta.logicalSource, commentPartial && !Object.hasOwn(stats, meta.sourceLabel)
-      ? '超时或未完成' : (results[i]?.length || 0) + ' 条（合并前）');
+    const count = (results[i]?.length || 0) + ' 条（合并前）';
+    sourceStatus(meta.logicalSource, failed.has(i) ? '请求失败或不完整 · ' + count :
+      successful.has(i) ? count : '超时或未完成');
   }
-  const statDetails = Object.entries(stats).map(([k, v]) => `${k}: ${v}`).join(', ');
-  log("info", `[merge] 聚合原始数据完成: 总计 ${mergedList.length} 条 (${statDetails})`);
+  log("info", `[merge] 聚合原始数据完成: 总计 ${mergedList.length} 条`);
 
   // 4. 统一处理（去重、过滤、转JSON）
   const converted = convertToDanmakuJson(mergedList, sourceTag);
   trace({ beforeFilter: mergedList.length, afterFilter: converted.length });
   if (commentPartial) PARTIAL_COMMENT_LISTS.add(converted);
+  if (commentPartial || retryable) RETRYABLE_COMMENT_LISTS.add(converted);
   return converted;
 }
 
@@ -2834,8 +2826,8 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
     if (!Array.isArray(danmus)) danmus = [];
     if (plat && !merged) sourceStatus(plat, danmus.length + ' 条');
     trace({ count: danmus.length, downloadMs: Date.now() - started,
-      status: PARTIAL_COMMENT_LISTS.has(danmus) ? '部分来源超时' : undefined });
-    if (!globals.sourceCheck && generation === globals.commentCache.generation && danmus.length > 0 && !PARTIAL_COMMENT_LISTS.has(danmus)) {
+      status: PARTIAL_COMMENT_LISTS.has(danmus) ? '部分来源失败或超时' : undefined });
+    if (!globals.sourceCheck && generation === globals.commentCache.generation && danmus.length > 0 && !RETRYABLE_COMMENT_LISTS.has(danmus)) {
         setCommentCache(cacheKey, danmus);
     }
   }
@@ -2961,7 +2953,7 @@ export async function getCommentByUrl(videoUrl, queryFormat, segmentFlag, includ
     }
 
     // 缓存弹幕结果
-    if (danmus.length > 0 && !PARTIAL_COMMENT_LISTS.has(danmus)) {
+    if (danmus.length > 0 && !RETRYABLE_COMMENT_LISTS.has(danmus)) {
       if (!segmentFlag && generation === globals.commentCache.generation) setCommentCache(cacheKey, danmus);
     }
 
@@ -3065,7 +3057,7 @@ export async function getSegmentComment(segment, queryFormat) {
     log("info", `[system] [segmentcomment] Successfully fetched ${danmus.length} segment comments from URL`);
 
     // 缓存弹幕结果
-    if (danmus.length > 0 && !PARTIAL_COMMENT_LISTS.has(danmus)) {
+    if (danmus.length > 0 && !RETRYABLE_COMMENT_LISTS.has(danmus)) {
       if (generation === globals.commentCache.generation) setCommentCache(cacheKey, danmus);
     }
 

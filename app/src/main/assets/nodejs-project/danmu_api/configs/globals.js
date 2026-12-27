@@ -19,7 +19,7 @@ export const Globals = {
   accessedEnvVars: {},
 
   // 静态常量
-  VERSION: '1.20.10',
+  VERSION: '15.0.0-beta',
   MAX_LOGS: mobile ? 200 : 1000,
   MAX_RECORDS: 100, // 请求记录最大数量
 

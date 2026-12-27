@@ -1,7 +1,7 @@
 import BaseSource from './base.js';
 import { globals } from '../configs/globals.js';
 import { log } from "../utils/log-util.js";
-import { httpGet } from "../utils/http-util.js";
+import { httpGet, markSourceRequestFailure } from "../utils/http-util.js";
 import { convertToAsciiSum } from "../utils/codec-util.js";
 import { generateValidStartDate } from "../utils/time-util.js";
 import { addAnime, removeEarliestAnime } from "../utils/cache-util.js";
@@ -99,6 +99,7 @@ export default class HanjutvSource extends BaseSource {
    * 统一的错误日志格式
    */
   logError(tag, error) {
+    markSourceRequestFailure(error);
     log("error", `[hanjutv] ${tag}:`, {
       message: error.message,
       name: error.name,
@@ -120,6 +121,7 @@ export default class HanjutvSource extends BaseSource {
     try {
       return await fn();
     } catch (error) {
+      markSourceRequestFailure(error);
       if (warnTag) log("warn", `${warnTag}: ${error.message}`);
       return fallback;
     }

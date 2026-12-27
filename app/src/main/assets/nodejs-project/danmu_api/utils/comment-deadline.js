@@ -25,12 +25,13 @@ export function hasVisibleComments(comments, source = '') {
 // Groups preserve same-source throttling; results are indexed by original source order.
 export async function collectCommentGroups(groups, count, limit, {graceMs = 10000, totalMs = 30000, gapMs = 1000, isReady = hasVisibleComments} = {}) {
   const startedAt = Date.now(), values = Array.from({length: count}, () => []);
+  const successful = new Set(), failed = new Set();
   let next = 0, completed = 0, ended = false, first = false, timer;
   return new Promise(resolve => {
     const finish = timeout => {
       if (ended) return;
       ended = true; clearTimeout(timer);
-      resolve({values, partial: timeout && completed < count});
+      resolve({values, successful, failed, partial: failed.size > 0 || (timeout && completed < count)});
     };
     timer = setTimeout(() => finish(true), totalMs);
     if (!count) return finish(false);
@@ -39,10 +40,14 @@ export async function collectCommentGroups(groups, count, limit, {graceMs = 1000
         const group = groups[next++];
         for (let i = 0; i < group.length && !ended; i++) {
           let result;
-          try { result = await group[i].factory(); } catch { result = []; }
+          try { result = await group[i].factory(); } catch { result = { failed: true }; }
           if (ended) return;
-          const data = Array.isArray(result) ? result : [];
-          values[group[i].index] = data; completed++;
+          const index = group[i].index;
+          const data = Array.isArray(result) ? result : result?.data || [];
+          if (result?.failed) failed.add(index);
+          else successful.add(index);
+          values[index] = data;
+          completed++;
           let ready = false;
           if (!first && data.length) { try { ready = isReady(data); } catch { ready = false; } }
           if (ready) {

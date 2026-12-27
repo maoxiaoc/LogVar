@@ -56,10 +56,11 @@ export class ResourceCache extends Map {
     clearTimeout(this.timer);
     if (!this.size) return;
     const ttl = this.ttlMs();
-    const next = Math.min(...Array.from(this.values(), v => v.timestamp + ttl));
+    const expires = value => Math.min(value.timestamp + ttl, value.expiresAt ?? Infinity);
+    const next = Math.min(...Array.from(this.values(), expires));
     this.timer = setTimeout(() => {
       for (const [key, value] of this) {
-        if (value.timestamp + this.ttlMs() <= Date.now()) this.delete(key);
+        if (expires(value) <= Date.now()) this.delete(key);
       }
       this.schedule();
     }, Math.max(1, next - Date.now()));

@@ -8,6 +8,24 @@ import http from 'node:http';
 // 跨异步生命周期链路的日志上下文追踪器
 export const sourceLogContext = new AsyncLocalStorage();
 
+const sourceRequestContext = new AsyncLocalStorage();
+
+export async function observeSourceRequests(operation) {
+  const state = { failed: false };
+  const value = await sourceRequestContext.run(state, operation);
+  return { value, failed: state.failed };
+}
+
+export function markSourceRequestFailure(error) {
+  const state = sourceRequestContext.getStore();
+  // An explicit 404 can be a normal empty result from an optional endpoint.
+  if (state && error?.message !== 'HTTP error! status: 404') state.failed = true;
+}
+
+function recordSourceResponse(response) {
+  if (response.status >= 400 && response.status !== 404) markSourceRequestFailure();
+}
+
 // 单次搜索请求内的 HTTP 响应复用缓存: 相同 URL 的重复 GET 直接复用, 借助 AsyncLocalStorage 实现请求级隔离
 export const httpCacheContext = new AsyncLocalStorage();
 
@@ -101,6 +119,7 @@ export async function httpGet(url, options = {}) {
   if (requestHttpCache && !bypassCache && requestHttpCache.has(url)) {
     const cached = requestHttpCache.get(url);
     log("info", `[${sourceLogContext.getStore() || 'system'}] [请求复用] 复用请求内已缓存的 HTTP 响应, 跳过重复请求: ${url}`);
+    recordSourceResponse(cached);
     return { data: structuredClone(cached.data), status: cached.status, headers: { ...cached.headers } };
   }
 
@@ -276,7 +295,7 @@ export async function httpGet(url, options = {}) {
         requestHttpCache.set(url, { data: structuredClone(parsedData), status: response.status, headers });
       }
 
-      // 模拟 iOS 环境：返回 { data: ... } 结构
+      recordSourceResponse(response);
       return {
         data: parsedData,
         status: response.status,
@@ -290,6 +309,7 @@ export async function httpGet(url, options = {}) {
 
       // 如果是外部信号导致的中断，停止重试并直接抛出
       if (options.signal?.aborted) {
+        markSourceRequestFailure(error);
         throw error;
       }
 
@@ -327,6 +347,7 @@ export async function httpGet(url, options = {}) {
   // 所有重试都失败，抛出最后一个错误
   const finalSource = sourceLogContext.getStore() || "system";
   log("error", `[${finalSource}] [请求模拟] 所有重试均失败 (${maxRetries + 1} 次尝试)`);
+  markSourceRequestFailure(lastError);
   throw lastError;
 }
 
@@ -408,7 +429,7 @@ export async function httpPost(url, body, options = {}) {
         log("info", `[${currentSource}] [请求模拟] 重试成功`);
       }
 
-      // 模拟 iOS 环境：返回 { data: ... } 结构
+      recordSourceResponse(response);
       return {
         data: parsedData,
         status: response.status,
@@ -422,6 +443,7 @@ export async function httpPost(url, body, options = {}) {
 
       // 如果是外部信号导致的中断，停止重试并直接抛出
       if (options.signal?.aborted) {
+        markSourceRequestFailure(error);
         throw error;
       }
 
@@ -459,6 +481,7 @@ export async function httpPost(url, body, options = {}) {
   // 所有重试都失败，抛出最后一个错误
   const finalSource = sourceLogContext.getStore() || "system";
   log("error", `[${finalSource}] [请求模拟] 所有重试均失败 (${maxRetries + 1} 次尝试)`);
+  markSourceRequestFailure(lastError);
   throw lastError;
 }
 
@@ -522,12 +545,14 @@ async function httpRequestMethod(method, url, body, options = {}) {
       parsedData = textData;
     }
 
+    recordSourceResponse(response);
     return {
       data: parsedData,
       status: response.status,
       headers: Object.fromEntries(response.headers.entries())
     };
   } catch (error) {
+    markSourceRequestFailure(error);
     const currentSource = sourceLogContext.getStore() || "system";
     log("error", `[${currentSource}] [请求模拟] 请求失败:`, error.message);
     log("error", '详细诊断:');
@@ -866,6 +891,7 @@ export async function httpGetWithStreamCheck(url, options = {}, checkCallback) {
     }
 
   } catch (error) {
+    markSourceRequestFailure(error);
     const currentSource = sourceLogContext.getStore() || "system";
     clearTimeout(timeoutId);
     if (error.name === 'AbortError') {
