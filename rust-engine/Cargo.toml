@@ -1,6 +1,6 @@
 [package]
 name = "logvar-engine"
-version = "16.0.0-beta"
+version = "16.0.0-rust-beta.1"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false

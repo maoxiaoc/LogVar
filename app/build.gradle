@@ -5,7 +5,7 @@ plugins {
 }
 
 def signingProperties = new Properties()
-def signingPropertiesFile = rootProject.file('release-signing.properties')
+def signingPropertiesFile = rootProject.file('rust-signing.properties')
 if (signingPropertiesFile.exists()) signingPropertiesFile.withInputStream { signingProperties.load(it) }
 
 // Stage Android assets separately so local server dependencies stay intact.
@@ -45,11 +45,11 @@ android {
     compileSdk 36
     ndkVersion '27.3.13750724'
     defaultConfig {
-        applicationId 'app.logvar'
+        applicationId 'app.logvar.rust'
         minSdk 26
         targetSdk 35
-        versionCode 19
-        versionName '15.0.0-beta'
+        versionCode 20
+        versionName '16.0.0-rust-beta.1'
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
     }
     externalNativeBuild { cmake { path file('CMakeLists.txt') } }

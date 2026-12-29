@@ -1,3 +1,5 @@
+> 长期维护约定见 [双分支策略](editions.md)。本文记录最初的 15 版基线，旧包覆盖和分支约定已被取代。
+
 # Android 16.0.0-beta 渐进迁移
 
 基准为 origin/main 的 48d8b7e6b3cd2fe1bf4e178522a405bec7094a8c，versionCode 19。只在 rust-rewrite 提交，保留全部标签。目标版本不代表可发布。验收逐项见 [兼容表](compatibility.md)，运行结果见 [进度](progress.md)。

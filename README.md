@@ -1,3 +1,11 @@
+# LogVar Rust Edition
+
+本分支独立维护 Android 应用 `app.logvar.rust`。当前为渐进迁移测试版，部分弹幕处理已移至 Rust，仍保留 Node 兼容路径。与 [main 原版](https://github.com/maoxiaoc/LogVar/tree/main) 可并排安装，切换前先停止另一版服务。独立签名、构建、标签及迁移约定见 [双分支策略](docs/rust/editions.md)，实测范围见 [进度](docs/rust/progress.md)。
+
+下方是原版 15 的历史使用说明。原版 APK、签名、构建命令及发布信息不适用于 Rust 版。Forward 和 Rex 请使用 main 的固定地址。
+
+---
+
 # LogVar
 
 弹幕获取与多来源合并工具，提供 **Android 弹幕 API 服务**和 **Forward / Rex 通用弹幕模块**。

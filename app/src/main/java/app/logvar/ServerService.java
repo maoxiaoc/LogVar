@@ -13,7 +13,7 @@ public final class ServerService extends Service {
     PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     startForeground(1, new Notification.Builder(this, "server")
         .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-        .setContentTitle("Logvar 弹幕服务")
+        .setContentTitle("LogVar Rust 弹幕服务")
         .setContentText("正在为播放器提供弹幕服务")
         .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build());
     NodeRuntime.start(this, this::stopSelf);

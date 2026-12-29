@@ -27,3 +27,4 @@ release-signing.properties
 *.key
 releases/
 .github-sync-check/
+rust-signing.properties

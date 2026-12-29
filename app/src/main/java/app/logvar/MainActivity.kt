@@ -357,6 +357,27 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
 @Composable private fun SettingsScreen(store: ServiceStore, s: ServiceSnapshot, onAbout: () -> Unit, onSnapshot: (ServiceSnapshot) -> Unit, onSnack: (AppNotice) -> Unit, modifier: Modifier) {
   val scope = rememberCoroutineScope { kotlinx.coroutines.CoroutineExceptionHandler { _, error -> onSnack(AppNotice(error.message ?: "操作失败，请重试", NoticeKind.ERROR)) } }; val context = LocalContext.current
   var shown by remember { mutableStateOf(false) }; var foreground by remember { mutableStateOf(store.flag("foreground", true)) }; var boot by remember { mutableStateOf(store.flag("boot", false)) }
+  var importing by remember { mutableStateOf(false) }
+  if (importing) {
+    var input by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = { importing = false },
+      title = { Text("沿用原版播放器地址") },
+      text = { Column {
+        Text("仅粘贴原版 API Token。替换后当前 Rust 版地址失效。请勿粘贴管理 Token 或 Cookie。")
+        OutlinedTextField(value = input, onValueChange = { input = it.trim() }, singleLine = true,
+          visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+          label = { Text("原版 API Token") })
+      } },
+      dismissButton = { TextButton({ importing = false }) { Text("取消") } },
+      confirmButton = { TextButton({
+        val token = input
+        importing = false
+        scope.launch {
+          onSnapshot(withContext(Dispatchers.IO) { store.replacePlayerToken(token); store.snapshot() })
+          onSnack(AppNotice("播放器 Token 已迁移"))
+        }
+      }, enabled = input.matches(Regex("[a-fA-F0-9]{32}"))) { Text("替换") } })
+  }
   var history by remember { mutableStateOf<List<String>?>(null) }
   fun refreshHistory() { scope.launch { history = withContext(Dispatchers.IO) { store.playbackHistory() } } }
   history?.let { entries ->
@@ -389,6 +410,7 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
     FilledTonalButton({ shown = !shown }, Modifier.fillMaxWidth().heightIn(min=actionHeight()), shape=RoundedCornerShape(28.dp)) { Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, null); Spacer(Modifier.width(8.dp)); Text(if (shown) "隐藏 Token" else "显示完整 Token") }
     Spacer(Modifier.height(8.dp))
     OutlinedButton({ scope.launch { withContext(Dispatchers.IO) { store.regenerateToken() }; onSnapshot(withContext(Dispatchers.IO){store.snapshot()}); onSnack(AppNotice("API Token 已重新生成")) } }, Modifier.fillMaxWidth().heightIn(min=actionHeight()), shape=RoundedCornerShape(28.dp)) { Icon(Icons.Rounded.Refresh, null); Spacer(Modifier.width(8.dp)); Text("重新生成 Token") }
+    ExpressiveListItem("沿用原版播放器地址", "手动迁移 API Token", Icons.Rounded.ContentCopy) { importing = true }
     Spacer(Modifier.height(if(LocalCompactUi.current) 10.dp else 18.dp)); Text("管理 Token", style = MaterialTheme.typography.titleLarge)
     ExpressiveListItem("••••••••••••••••••••••••", "仅用于管理页面，不填入播放器。", Icons.Rounded.ContentCopy) { copy(context, s.adminToken, onSnack) }
     Spacer(Modifier.height(if(LocalCompactUi.current) 10.dp else 18.dp)); Text("服务行为", style = MaterialTheme.typography.titleLarge)
@@ -397,7 +419,7 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
     Text("关闭后离开应用将停止服务；开启后通过常驻通知保持后台服务。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SwitchLine("开机后自动启动", boot) { boot = it; store.setFlag("boot", it) }
     Spacer(Modifier.height(if(LocalCompactUi.current) 10.dp else 18.dp)); Text("关于", style = MaterialTheme.typography.titleLarge)
-    ExpressiveListItem("Logvar · 测试版", "${BuildConfig.VERSION_NAME} · 服务版本", Icons.Rounded.ChevronRight, onAbout)
+    ExpressiveListItem("LogVar Rust · 测试版", "${BuildConfig.VERSION_NAME} · 服务版本", Icons.Rounded.ChevronRight, onAbout)
   } }
 }
 
@@ -446,6 +468,7 @@ private class ServiceStore(private val context: Context) {
   }.toMap()
 
   @Synchronized fun saveSources(order: List<String>, enabled: Set<String>, mode: SourceMode, picks: Map<String,String>, redOnline: Boolean) {
+    check(env("TOKEN").isNotBlank() && env("ADMIN_TOKEN").isNotBlank()) { "请先成功启动 Rust 版服务" }
     setRunning(false)
     prefs.edit().putString("source_order", order.joinToString(",")).apply()
     val active = order.filter { it in enabled }
@@ -457,10 +480,13 @@ private class ServiceStore(private val context: Context) {
     setEnv("MAX_DANMU_SOURCE", (mode==SourceMode.MOST).toString())
     setRunning(true)
   }
-  @Synchronized fun regenerateToken() {
+  @Synchronized fun regenerateToken() = replacePlayerToken(UUID.randomUUID().toString().replace("-", ""))
+  @Synchronized fun replacePlayerToken(token: String) {
+    check(env("TOKEN").isNotBlank() && env("ADMIN_TOKEN").isNotBlank()) { "请先成功启动 Rust 版服务" }
+    require(token.matches(Regex("[a-fA-F0-9]{32}")) && token != env("ADMIN_TOKEN")) { "请核对 32 位播放器 Token" }
     val wasRunning = ServiceLifecycle.running()
     if (wasRunning) setRunning(false)
-    setEnv("TOKEN", UUID.randomUUID().toString().replace("-", ""))
+    setEnv("TOKEN", token)
     if (wasRunning) setRunning(true)
   }
   fun flag(key: String, default: Boolean) = prefs.getBoolean(key, default)
@@ -527,15 +553,27 @@ private class ServiceStore(private val context: Context) {
     .firstOrNull { it.startsWith("$key=") }?.substringAfter('=')?.trim().orEmpty()
   private fun setEnv(key: String, value: String) {
     val file = File(root, "config/.env")
-    val lines = file.readLinesSafe().toMutableList()
+    val lines = file.readLines().toMutableList()
     val index = lines.indexOfFirst { it.startsWith("$key=") }
     if (index >= 0) lines[index] = "$key=$value" else lines.add("$key=$value")
     file.parentFile?.mkdirs()
-    file.writeText(lines.joinToString("\n"))
+    val atomic = android.util.AtomicFile(file)
+    val stream = atomic.startWrite()
+    try {
+      stream.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
+      atomic.finishWrite(stream)
+    } catch (error: Exception) {
+      atomic.failWrite(stream)
+      throw error
+    }
   }
-  private fun connection(path: String) = (URL("http://127.0.0.1:9321/${env(if (path.startsWith("/api/cache/")) "ADMIN_TOKEN" else "TOKEN")}$path").openConnection() as HttpURLConnection).apply {
-    connectTimeout = 6000
-    readTimeout = if ("checkSource=" in path) 35000 else 20000
+  private fun connection(path: String): HttpURLConnection {
+    check(ServiceLifecycle.running()) { "Rust 版服务未启动" }
+    return (URL("http://127.0.0.1:9321/${env(if (path.startsWith("/api/cache/")) "ADMIN_TOKEN" else "TOKEN")}$path").openConnection() as HttpURLConnection).apply {
+      instanceFollowRedirects = false
+      connectTimeout = 6000
+      readTimeout = if ("checkSource=" in path) 35000 else 20000
+    }
   }
   private fun getRetry(path: String): String {
     var last: Exception? = null

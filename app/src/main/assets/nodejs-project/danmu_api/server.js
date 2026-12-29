@@ -303,6 +303,7 @@ function createServer() {
     if (process.env.LOGVAR_ANDROID === '1' && req.url === '/_logvar/health' &&
         ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
       res.setHeader('Content-Type', 'application/json');
+      res.setHeader('X-Logvar-Edition', 'rust');
       res.end(JSON.stringify({ ready: true, version: Globals.VERSION }));
       return;
     }
