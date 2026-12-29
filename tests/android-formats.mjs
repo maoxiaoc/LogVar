@@ -33,3 +33,17 @@ test('Runtime packages and optional local cache modules load from the Android tr
     await import(pathToFileURL(resolve(pkg)).href);
   }
 });
+
+test('Android format exports isolate sequential and concurrent episodes', async () => {
+  const {convertDanAny, danAnyFormats} = await import(root+'utils/dan-any.js');
+  async function check(format, n) {
+    const own = 'ONLY_EPISODE_' + n + '_END';
+    const result = await convertDanAny({count:1,comments:[{cid:n+1,p:'1,1,16777215,[qq]',m:own}]},format);
+    const text = result.type === 'binary' ? Buffer.from(result.data).toString() : JSON.stringify(result.data);
+    assert.deepEqual(text.match(/ONLY_EPISODE_[0-9]+_END/g),[own],format);
+    assert.ok(!text.includes('hello-'),format);
+  }
+  await check('artplayer.json',0);
+  await check('artplayer.json',1);
+  await Promise.all(danAnyFormats.map((format,n)=>check(format,n+2)));
+});

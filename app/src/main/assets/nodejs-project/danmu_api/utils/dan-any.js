@@ -40,8 +40,10 @@ for (const [name, method] of [['toSorted', 'sort'], ['toReversed', 'reverse']]) 
 
 export async function convertDanAny(danmuData, format) {
   if (!danAnyFormats.includes(format)) return null;
-  // A private database avoids cross-request state and the chunk iterator API (Node 22+).
+  // In pinned 2.3.9 init() shares module-level maps. close() replaces only
+  // this pure in-memory instance's maps. Detach before the first async import.
   const db = new UniDB().init();
+  db.close();
   await db.import(DdplayAdapter(danmuData));
 
   if (format === VodMetadata.type) return { type: 'json', data: db.export(VodTransformer) };

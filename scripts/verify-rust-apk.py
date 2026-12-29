@@ -30,7 +30,7 @@ with zipfile.ZipFile(apk) as archive, tempfile.TemporaryDirectory() as tmp:
     assert {n.split('/')[1] for n in entries if n.startswith('lib/')} == {'arm64-v8a'}
     base = "assets/nodejs-project/"
     for relative in ['main.cjs','danmu_api/server.js','danmu_api/utils/rust-runtime.cjs',
-                     'danmu_api/utils/danmu-util.js','danmu_api/utils/merge-util.js',
+                     'danmu_api/utils/danmu-util.js','danmu_api/utils/dan-any.js','danmu_api/utils/merge-util.js',
                      'danmu_api/utils/playback-title.js','danmu_api/configs/globals.js']:
         assert archive.read(base+relative) == (root/"app/src/main/assets/nodejs-project"/relative).read_bytes()
     for dependency in ['node_modules/zod/package.json','node_modules/fast-xml-parser/package.json',
