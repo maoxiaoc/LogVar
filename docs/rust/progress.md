@@ -15,3 +15,9 @@ Rust stable 1.101.0，Tokio 当前线程运行时、Axum HTTP/1、JNI 静态方�
 隔离限制：只允许回环，保留 9321 给 Node。尚未接入 Android 前台服务。下一步对照 JS 移植纯数据处理，再逐源验证。
 
 ARM64 release 库经 llvm-readelf/llvm-nm 核对 AArch64、start/stop 两个 JNI 导出。首次默认 4 KiB，修正链接参数后四个 LOAD 段均为 16 KiB 对齐。阶段一动态依赖 libc、libdl。未在 Android 上加载，不代表整包已兼容。
+
+## 阶段二 · 首批处理逻辑（进行中）
+
+已实现独立的时间轴投票、排序、10ms 锚点与分钟分组、来源合并、点赞/渐变保留及基础 XML 输出。tests/reference.mjs 导入内嵌 JS，复用 android-beta14 的同句偏移与 251.25/26/27 秒样本并扩展边界。7 组分组、9 组对齐和 3 组 XML 对照全部通过，重复生成文件 SHA256 一致。数字消息同刻次序和 1.125 秒舍入曾分别与 Object.keys、toFixed 不同，已修正。另测异常记录拒绝。完整 Rust 7/7，fmt、Clippy、JVM JNI 和 ARM64 构建复测通过。
+
+边界：纯函数尚未接到 HTTP。输入须为规范化记录，尚未证明所有 JS 类型转换、非法数据、玩家端 XML ID 行为或超大批次内存等价。下一步覆盖屏蔽词、繁简、限量、扩展格式与作品分集匹配，再按清单逐源迁移。未启用 Rust 作为 Android 服务，未移除任何旧运行时。尚无设备、签名升级、长测或性能结论。
