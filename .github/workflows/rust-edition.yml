@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --target aarch64-linux-android
-          sdkmanager 'platforms;android-36' 'build-tools;34.0.0' 'ndk;27.3.13750724' 'cmake;3.22.1'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;34.0.0' 'ndk;27.3.13750724' 'cmake;3.22.1'
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 "https://downloads.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip" -o gradle.zip
