@@ -37,3 +37,7 @@ ARM64 release 库经 llvm-readelf/llvm-nm 核对 AArch64、start/stop 两个 JNI
 过渡期由 Android NodeRuntime 向 main.cjs 提供应用库目录，通过固定文件名加载 Node-API 适配器，调用本地 Rust。使用 JSON 处理受限批次，单次输入不超过 4 MiB，常规数组或对齐合计不超过 4096 项。插件缺失、异常数据、正则、繁简转换、动态颜色等走旧路径。HTTP 监听、鉴权、来源、缓存、分集匹配、扩展格式仍在内嵌服务中。阶段三未完成，此集成用于提前真机比对，不能据此去除旧引擎。
 
 Rust 测试 12 项与 JVM 启停通过。Linux Node 18.20.4 和 Node 24 都通过 29 次实际插件对照。一次 Node 18 启动测试与清理宿主构建目录重叠，返回回退标识，恢复本地库后独立重跑通过，格式测试通过。仍需 Android 设备验证实际加载与耗时。未测得相对 15 版的性能变化。
+
+## 独立构建与回归
+
+Rust Edition 工作流编译 ARM64、检查 JNI 与 Node-API、收集第三方依赖许可、签署测试包，并复核包名、版本、ABI、动态依赖、APK 签名和资源一致性。具体测试结果以每次产物附带的报告为准。CI 仅为测试产物，不生成 Release 或标签。原版 checks 未在 main 改动。当前分支的兼容回归不再构建或更新 Forward/Rex。

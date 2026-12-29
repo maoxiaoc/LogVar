@@ -1,9 +1,10 @@
-name: 基础检查
+name: Rust Edition 兼容回归
 
 on:
   push:
-    branches: [main]
+    branches: [rust-edition]
   pull_request:
+    branches: [rust-edition]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +16,7 @@ concurrency:
 
 jobs:
   regression:
+    if: github.ref == 'refs/heads/rust-edition' || github.base_ref == 'rust-edition'
     name: 缓存、网络地址与拖拽回归测试
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -51,11 +53,6 @@ jobs:
           java -cp "$RUNNER_TEMP/logvar-checks" SourceDragCheck
           javac -d "$RUNNER_TEMP/logvar-checks" app/src/main/java/app/logvar/LayoutPolicy.java tests/LayoutPolicyCheck.java
           java -cp "$RUNNER_TEMP/logvar-checks" LayoutPolicyCheck
-      - name: Forward 与 Rex 通用模块构建和回归
-        run: |
-          npm ci --prefix server/forward --ignore-scripts --no-audit --no-fund
-          npm run build-widget --prefix server
-          npm run test-widget --prefix server
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '18.20.4'
