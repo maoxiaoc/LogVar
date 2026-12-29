@@ -21,3 +21,7 @@ ARM64 release 库经 llvm-readelf/llvm-nm 核对 AArch64、start/stop 两个 JNI
 已实现独立的时间轴投票、排序、10ms 锚点与分钟分组、来源合并、点赞/渐变保留及基础 XML 输出。tests/reference.mjs 导入内嵌 JS，复用 android-beta14 的同句偏移与 251.25/26/27 秒样本并扩展边界。7 组分组、9 组对齐和 3 组 XML 对照全部通过，重复生成文件 SHA256 一致。数字消息同刻次序和 1.125 秒舍入曾分别与 Object.keys、toFixed 不同，已修正。另测异常记录拒绝。完整 Rust 7/7，fmt、Clippy、JVM JNI 和 ARM64 构建复测通过。
 
 边界：纯函数尚未接到 HTTP。输入须为规范化记录，尚未证明所有 JS 类型转换、非法数据、玩家端 XML ID 行为或超大批次内存等价。下一步覆盖屏蔽词、繁简、限量、扩展格式与作品分集匹配，再按清单逐源迁移。未启用 Rust 作为 Android 服务，未移除任何旧运行时。尚无设备、签名升级、长测或性能结论。
+
+## 阶段二 · 屏蔽词与繁简转换
+
+按内嵌 splitBlockedWords、parseBlockedWord 与 zh-util 的顺序迁移。9 组 JS 屏蔽词分词/匹配对照通过。OpenCC 按原词典顺序导出，双向各 49 组测试通过，包括分批遍历词典键、最长匹配、字形描述序列和扩展区字符。数据与许可仅生成到 target/opencc。未接入生产配置。已知 ECMAScript 正则语义、UTF-16 和资源预算差异见工程 README，后续需验证配置回退。下一步串联解析、繁简、屏蔽、分组、点赞和限量。

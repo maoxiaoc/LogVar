@@ -1,0 +1,178 @@
+[
+  {
+    "raw": "",
+    "tokens": [],
+    "messages": [
+      "不拦截"
+    ],
+    "expected": [
+      false
+    ]
+  },
+  {
+    "raw": "，， 字面.* ,  a+b ,",
+    "tokens": [
+      "字面.*",
+      "a+b"
+    ],
+    "messages": [
+      "字面.*",
+      "字面词",
+      "aaab",
+      "a+b"
+    ],
+    "expected": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  {
+    "raw": "/foo,bar/igy，跳过",
+    "tokens": [
+      "/foo,bar/igy",
+      "跳过"
+    ],
+    "messages": [
+      "foo,bar",
+      "FoO,Bar",
+      "FOO",
+      "跳过它"
+    ],
+    "expected": [
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  {
+    "raw": "/a\\/b,ok/i, /^\\d{2,4}$/",
+    "tokens": [
+      "/a\\/b,ok/i",
+      "/^\\d{2,4}$/"
+    ],
+    "messages": [
+      "A/b,ok",
+      "1",
+      "12",
+      "1234",
+      "12345",
+      "１２"
+    ],
+    "expected": [
+      true,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  {
+    "raw": "/\\bfoo\\b/i, /^\\w+$/",
+    "tokens": [
+      "/\\bfoo\\b/i",
+      "/^\\w+$/"
+    ],
+    "messages": [
+      "中文FOO",
+      "中",
+      "thing_1",
+      "猫foo中"
+    ],
+    "expected": [
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  {
+    "raw": "/[/, /abc/ii, /hi/z",
+    "tokens": [
+      "/[/",
+      "/abc/ii",
+      "/hi/z"
+    ],
+    "messages": [
+      "[",
+      "/[/",
+      "abc",
+      "/abc/ii",
+      "/hi/z",
+      "hi"
+    ],
+    "expected": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  {
+    "raw": "/a.b/s, /^b$/m",
+    "tokens": [
+      "/a.b/s",
+      "/^b$/m"
+    ],
+    "messages": [
+      "a\nb",
+      "a b",
+      "d\nb",
+      "c"
+    ],
+    "expected": [
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  {
+    "raw": " /a/ggyy ,/b/i ",
+    "tokens": [
+      "/a/ggyy",
+      "/b/i"
+    ],
+    "messages": [
+      "a",
+      "a",
+      "B",
+      "b",
+      "c"
+    ],
+    "expected": [
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  {
+    "raw": "/^第[0-9]+集$/, 词语，,/(剧透|广告)/",
+    "tokens": [
+      "/^第[0-9]+集$/",
+      "词语",
+      "/(剧透|广告)/"
+    ],
+    "messages": [
+      "第1集",
+      "第2集!",
+      "含有词语",
+      "这是剧透",
+      "有广告"
+    ],
+    "expected": [
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  }
+]
