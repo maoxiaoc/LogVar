@@ -9,7 +9,7 @@ final class NodeRuntime {
     new Thread(() -> {
       try {
         String root = RuntimeAssets.prepare(context).getAbsolutePath();
-        start(new String[]{"node", root + "/main.cjs", root});
+        start(new String[]{"node", root + "/main.cjs", root, context.getApplicationInfo().nativeLibraryDir});
       } catch (Exception error) {
         android.util.Log.e("Logvar", "Service startup failed: " + error.getClass().getSimpleName());
       }

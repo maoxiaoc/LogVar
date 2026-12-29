@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const appRoot = process.argv[2];
 process.chdir(appRoot);
 process.env.LOGVAR_ANDROID = '1';
+globalThis.logvarRust = require('./danmu_api/utils/rust-runtime.cjs')(process.argv[3]);
 const configDir = path.join(appRoot, 'config');
 const cacheDir = path.join(appRoot, '.cache');
 fs.mkdirSync(configDir, { recursive: true });

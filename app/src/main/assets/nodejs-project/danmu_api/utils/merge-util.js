@@ -3393,6 +3393,14 @@ export function alignSourceTimelines(results, sourceNames, realIds, minMatchRati
         const sourceName = sourceNames[idx];
         if (sourceName === 'dandan' || !list?.length) return;
 
+        if (globalThis.logvarRust && minMatchRatio === 0.8 && offsetThreshold === 1 &&
+            list.length + dandanList.length <= 4096) {
+            const aligned = globalThis.logvarRust({op:'align', base:dandanList, data:list});
+            if (Array.isArray(aligned) && aligned.length === list.length) {
+                results[idx] = aligned;
+                return;
+            }
+        }
         const offsetCounts = new Map();
         const parsedCache  = [];
         let matchCount     = 0;

@@ -5,12 +5,22 @@ plugins {
 }
 
 def signingProperties = new Properties()
-def signingPropertiesFile = rootProject.file('rust-signing.properties')
+def signingPropertiesFile = rootProject.file(
+    providers.gradleProperty('rustTestSigning').orNull == 'true'
+        ? '.toolchain/rust-test/signing.properties' : 'rust-signing.properties'
+)
 if (signingPropertiesFile.exists()) signingPropertiesFile.withInputStream { signingProperties.load(it) }
 
 // Stage Android assets separately so local server dependencies stay intact.
 def runtimeRoot = file('src/main/assets/nodejs-project')
+def rustLicenses = tasks.register('rustLicenses', Exec) {
+    commandLine 'python3', rootProject.file('scripts/rust-notices.py').absolutePath
+    inputs.files('../rust-engine/Cargo.lock', '../scripts/rust-notices.py', '../NOTICE.md', '../LICENSE')
+    outputs.file(layout.buildDirectory.file('generated/rustLicenses/RUST-NOTICES.txt'))
+}
 def stageRuntime = tasks.register('stageRuntime', Sync) {
+    dependsOn rustLicenses
+    from(layout.buildDirectory.dir('generated/rustLicenses'))
     from(runtimeRoot) {
         into 'nodejs-project'
         exclude 'node_modules/@esbuild/**', 'node_modules/esbuild/**',
@@ -37,7 +47,18 @@ def stageRuntime = tasks.register('stageRuntime', Sync) {
     }
 }
 
-tasks.named('preBuild') { dependsOn(stageRuntime) }
+def rustLibrary = tasks.register('buildRustArm64', Exec) {
+    workingDir rootProject.file('rust-engine')
+    commandLine 'bash', './build-arm64.sh'
+    environment 'CARGO_TARGET_DIR', rootProject.file('rust-engine/target').absolutePath
+    inputs.files(fileTree('../rust-engine/src'), '../rust-engine/Cargo.toml',
+        '../rust-engine/Cargo.lock', '../rust-engine/build-arm64.sh')
+    outputs.file('../rust-engine/target/aarch64-linux-android/release/liblogvar_engine.so')
+}
+tasks.named('preBuild') { dependsOn(stageRuntime, rustLibrary) }
+tasks.configureEach {
+    if (name.startsWith('configureCMake') || name.startsWith('buildCMake')) dependsOn(rustLibrary)
+}
 
 android {
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -52,7 +73,7 @@ android {
         versionName '16.0.0-rust-beta.1'
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
     }
-    externalNativeBuild { cmake { path file('CMakeLists.txt') } }
+    externalNativeBuild { cmake { path file('CMakeLists.txt'); version '3.22.1' } }
     sourceSets { main {
         jniLibs.srcDirs 'libnode/bin'
         assets.srcDirs = [layout.buildDirectory.dir('generated/runtimeAssets')]

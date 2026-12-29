@@ -1,6 +1,6 @@
 # LogVar Android 原生引擎实验工程
 
-本目录独立于 Gradle 生产构建。只对 IPv4 回环提供 GET /_logvar/health，ready 表示实验监听器已启动。端口 9321 由旧引擎保留。没有 LAN、配置加载或播放器路由。不要把此库作为完整服务交付。
+Gradle 从本目录构建 Rust 动态库，通过 Node-API 适配器调用弹幕处理函数。独立 JNI 实验监听器不随 APK 启动，只对 IPv4 回环提供 GET /_logvar/health，ready 表示实验监听器已启动。端口 9321 由旧引擎保留。没有 LAN、配置加载或播放器路由。不要把此库作为完整服务交付。
 
 在 Linux x86_64 使用官方 stable（验证版本 1.101.0）、JDK 17 和项目 NDK r27d。测试须允许回环 TCP。
 
@@ -21,7 +21,7 @@ RustRuntime.start(0) 选择临时端口，返回正端口号。重复启动同�
 
 ## 弹幕兼容回归
 
-comments 模块以解码后的 JSON 记录为输入。align 处理单个非基准来源，group 处理已规范化的 p/m，xml 输出旧版基础 XML。尚未接入 HTTP。调用方需要保证来源解析、过滤、处理顺序和权限。测试不需要联网或安装 Node 包。要重新生成对照数据，在干净仓库根目录执行以下命令，要求 Node 22 或更高版本。
+comments 模块以解码后的 JSON 记录为输入。align 处理单个非基准来源，group 处理已规范化的 p/m，xml 输出旧版基础 XML。当前仅将已验证的输入子集接入 APP，完整 HTTP 服务仍由 Node 承担。调用方需要保证来源解析、过滤、处理顺序和权限。测试不需要联网或安装 Node 包。要重新生成对照数据，在干净仓库根目录执行以下命令，要求 Node 22 或更高版本。
 
 ```sh
 npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund

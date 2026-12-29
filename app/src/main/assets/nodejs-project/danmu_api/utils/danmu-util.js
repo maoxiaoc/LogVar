@@ -340,6 +340,16 @@ export function buildGradientSampler(rawStops) {
 }
 
 export function convertToDanmakuJson(contents, platform) {
+  // Keep JS-only options and large batches off the transitional JSON bridge.
+  if (globalThis.logvarRust && globals.danmuSimplifiedTraditional === 'default' &&
+      globals.convertColor !== 'color' && !(globals.blockedWords || '').includes('/') &&
+      (Array.isArray(contents) ? contents.length <= 4096 :
+        typeof contents === 'string' ? contents.length <= 524288 : contents?.danmuku?.length <= 4096)) {
+    const native = globalThis.logvarRust({op:'convert', data:contents, platform,
+      minutes:globals.groupMinute, blocked:globals.blockedWords || '', likes:globals.likeSwitch,
+      limit:globals.danmuLimit, scroll:globals.convertTopBottomToScroll, white:globals.convertColor === 'white'});
+    if (Array.isArray(native)) return native;
+  }
   let danmus = [];
   let cidCounter = 1;
   let isMultiSource = false; // 用于记录当前弹幕集合是否为多源组合

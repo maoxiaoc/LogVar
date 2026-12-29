@@ -40,3 +40,11 @@ The Android adaptation adds a Compose UI, embedded Node runtime, foreground serv
 ## Native runtime
 
 The application bundles Node native libraries in app/libnode. Their exact upstream distribution, version, bundled third-party licenses and source/build provenance must be verified before public distribution. The license table above covers direct JavaScript packages only and is not a complete APK license audit.
+
+## Rust Edition
+
+The rust-edition branch adds an independent Android identity and a Rust processing
+library with a transitional Node-API adapter. The original Forward and Rex modules
+remain maintained on main. The Gradle build collects license files from the
+Cargo.lock dependency graph in assets/RUST-NOTICES.txt. This test build retains
+the original embedded Node runtime and the distribution caveat above.

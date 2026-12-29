@@ -304,6 +304,7 @@ function createServer() {
         ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)) {
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('X-Logvar-Edition', 'rust');
+      res.setHeader('X-Logvar-Processing', globalThis.logvarRust ? 'rust+node' : 'node-fallback');
       res.end(JSON.stringify({ ready: true, version: Globals.VERSION }));
       return;
     }

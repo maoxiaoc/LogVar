@@ -41,11 +41,15 @@ function startup() {
       const url = 'http://127.0.0.1:' + this.address().port + '/_logvar/health';
       const result = await fetch(url);
       if (!result.ok || !(await result.json()).ready) process.exit(2);
+      if (result.headers.get('x-logvar-edition') !== 'rust') process.exit(3);
+      const expected = process.env.LOGVAR_TEST_ADDON ? 'rust+node' : 'node-fallback';
+      if (result.headers.get('x-logvar-processing') !== expected) process.exit(4);
       console.log('ANDROID_HEALTH_OK');
       process.exit(0);
     });
     return listen.call(this, {...options, host:'127.0.0.1', port:0}, ...args);
   };
   process.argv[2] = process.cwd();
+  process.argv[3] = process.env.LOGVAR_TEST_ADDON;
   require('./main.cjs');
 }

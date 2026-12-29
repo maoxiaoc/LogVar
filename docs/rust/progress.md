@@ -29,3 +29,11 @@ ARM64 release 库经 llvm-readelf/llvm-nm 核对 AArch64、start/stop 两个 JNI
 ## 阶段二 · 弹幕处理链
 
 已串联基础 XML、danmuku 元组、progress、timepoint、4/8/9 字段 p 输入，真实来源标签、繁简、屏蔽、分组、点赞、按千条等距抽样、滚动与白色转换。12 组内嵌 convertToDanmakuJson 对照和转换后屏蔽保留 cid 用例通过。动态着色、异常输入及非整数分组等仍需旧实现处理。未删除任何输出格式。
+
+## Rust Edition · 首个混合引擎集成
+
+按新的双分支策略转到 rust-edition，独立 ID app.logvar.rust，16.0.0-rust-beta.1，versionCode 20。保留原版端口，Rust 客户端根据健康检查的版本标识识别冲突。设置允许用户手动迁移播放器 Token。仅修改 Rust 分支，main、独立服务和通用模块代码不变。
+
+过渡期由 Android NodeRuntime 向 main.cjs 提供应用库目录，通过固定文件名加载 Node-API 适配器，调用本地 Rust。使用 JSON 处理受限批次，单次输入不超过 4 MiB，常规数组或对齐合计不超过 4096 项。插件缺失、异常数据、正则、繁简转换、动态颜色等走旧路径。HTTP 监听、鉴权、来源、缓存、分集匹配、扩展格式仍在内嵌服务中。阶段三未完成，此集成用于提前真机比对，不能据此去除旧引擎。
+
+Rust 测试 12 项与 JVM 启停通过。Linux Node 18.20.4 和 Node 24 都通过 29 次实际插件对照。一次 Node 18 启动测试与清理宿主构建目录重叠，返回回退标识，恢复本地库后独立重跑通过，格式测试通过。仍需 Android 设备验证实际加载与耗时。未测得相对 15 版的性能变化。

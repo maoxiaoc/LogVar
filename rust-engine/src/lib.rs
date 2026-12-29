@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Isolated Android engine. The production listener remains owned by Node.
 pub mod blocked;
+mod bridge;
 pub mod chinese;
 pub mod comments;
 pub mod pipeline;
+pub mod playback;
 use axum::{Json, Router, routing::get};
 use serde_json::{Value, json};
 use std::{
