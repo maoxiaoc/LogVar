@@ -215,7 +215,7 @@ fn message_index(text: &str) -> u32 {
 
 // For a binary float, exact decimal half ties at d places are odd
 // multiples of 1/2^(d+1). JS toFixed rounds those up for positive times.
-fn fixed(t: f64, digits: usize) -> String {
+pub(crate) fn fixed(t: f64, digits: usize) -> String {
     let divisor = 1u32 << (digits + 1);
     let fraction = t.fract() * f64::from(divisor);
     let value = if fraction % 2.0 == 1.0 {

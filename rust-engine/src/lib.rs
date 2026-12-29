@@ -3,6 +3,7 @@
 pub mod blocked;
 pub mod chinese;
 pub mod comments;
+pub mod pipeline;
 use axum::{Json, Router, routing::get};
 use serde_json::{Value, json};
 use std::{

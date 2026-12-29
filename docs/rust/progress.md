@@ -25,3 +25,7 @@ ARM64 release 库经 llvm-readelf/llvm-nm 核对 AArch64、start/stop 两个 JNI
 ## 阶段二 · 屏蔽词与繁简转换
 
 按内嵌 splitBlockedWords、parseBlockedWord 与 zh-util 的顺序迁移。9 组 JS 屏蔽词分词/匹配对照通过。OpenCC 按原词典顺序导出，双向各 49 组测试通过，包括分批遍历词典键、最长匹配、字形描述序列和扩展区字符。数据与许可仅生成到 target/opencc。未接入生产配置。已知 ECMAScript 正则语义、UTF-16 和资源预算差异见工程 README，后续需验证配置回退。下一步串联解析、繁简、屏蔽、分组、点赞和限量。
+
+## 阶段二 · 弹幕处理链
+
+已串联基础 XML、danmuku 元组、progress、timepoint、4/8/9 字段 p 输入，真实来源标签、繁简、屏蔽、分组、点赞、按千条等距抽样、滚动与白色转换。12 组内嵌 convertToDanmakuJson 对照和转换后屏蔽保留 cid 用例通过。动态着色、异常输入及非整数分组等仍需旧实现处理。未删除任何输出格式。
