@@ -45,6 +45,6 @@ https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js
 
 ## 开发与反馈
 
-[反馈问题](https://github.com/maoxiaoc/LogVar/issues/new/choose) · [本地构建](docs/BUILD.md) · [参与开发](CONTRIBUTING.md) · [历史资料](docs/archive/) · [设计稿](docs/design/m3e-canvas%20Logvar.json)
+[反馈问题](https://github.com/maoxiaoc/LogVar/issues/new/choose) · [本地构建](docs/BUILD.md) · [参与开发](CONTRIBUTING.md)
 
 服务端基于 [huangxd-/danmu_api](https://github.com/huangxd-/danmu_api)，Android 适配使用 Kotlin、Jetpack Compose 和前台服务，界面参考 [m3e-canvas](https://github.com/lnkiai/m3e-canvas)。本项目独立维护，属于非官方实现。分发时请按 [AGPL-3.0](LICENSE) 和 [第三方声明](NOTICE.md) 保留许可并提供对应源码。
