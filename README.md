@@ -31,6 +31,6 @@
 
 Forward / Rex 模块由 [main](https://github.com/maoxiaoc/LogVar/tree/main/server/forward) 维护，固定更新地址为 [logvar.js](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js)。模块在播放器中独立运行，无需安装 Android 应用。
 
-[构建](docs/BUILD.md) · [架构与计划](docs/rust/plan.md) · [双分支策略](docs/rust/editions.md) · [参与开发](CONTRIBUTING.md) · [历史文档](docs/archive/)
+[构建](docs/BUILD.md) · [架构与计划](docs/rust/plan.md) · [双分支策略](docs/rust/editions.md) · [参与开发](CONTRIBUTING.md)
 
 服务端基于 [huangxd-/danmu_api](https://github.com/huangxd-/danmu_api)，界面参考 [m3e-canvas](https://github.com/lnkiai/m3e-canvas)。本项目为独立维护的非官方实现。分发请遵守 [AGPL-3.0](LICENSE) 和 [第三方声明](NOTICE.md)，并提供对应源码。
