@@ -40,3 +40,7 @@ The Android adaptation adds a Compose UI, embedded Node runtime, foreground serv
 ## Native runtime
 
 The application bundles Node native libraries in app/libnode. Their exact upstream distribution, version, bundled third-party licenses and source/build provenance must be verified before public distribution. The license table above covers direct JavaScript packages only and is not a complete APK license audit.
+
+## 分发说明
+
+本项目独立维护，未获上游或视频平台官方背书。项目名和图标的使用不授予第三方商标或图标许可。分发时应保留适用的版权和许可文本、标注修改，并按 AGPL-3.0 提供对应源码。直接依赖表不能代替完整的传递依赖与原生运行时许可核查。第三方内容的使用和再分发仍需遵守相应法律与平台规则。

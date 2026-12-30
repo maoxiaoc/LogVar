@@ -4,6 +4,13 @@ about: 描述你想解决的问题和使用场景
 title: "[建议] "
 ---
 
+### 涉及的版本
+
+- [ ] LogVar Android 原版
+- [ ] LogVar Rust Edition
+- [ ] Forward
+- [ ] Rex
+
 ### 想解决什么问题？
 
 
