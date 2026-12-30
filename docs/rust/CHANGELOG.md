@@ -1,4 +1,4 @@
-# LogVar Rust 16.0.0-rust-beta.1
+# LogVar Rust 15.0.0-rust-beta.1
 
 本次提供 arm64-v8a 混合引擎测试包，最低 Android 8.0。独立应用 ID app.logvar.rust，原版可以保留。仅用于测试，签名与原版不同。不同工作区或不同 CI 运行使用临时测试签名，不能保证相互覆盖升级。
 

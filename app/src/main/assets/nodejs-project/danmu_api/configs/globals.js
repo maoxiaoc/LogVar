@@ -19,7 +19,7 @@ export const Globals = {
   accessedEnvVars: {},
 
   // 静态常量
-  VERSION: '16.0.0-rust-beta.1',
+  VERSION: '15.0.0-rust-beta.1',
   MAX_LOGS: mobile ? 200 : 1000,
   MAX_RECORDS: 100, // 请求记录最大数量
 

@@ -4,10 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${ANDROID_HOME:?Android SDK 36 required}"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/27.3.13750724}"
+version=$(python3 scripts/rust-version.py)
 ./scripts/rust-test-key.sh
 gradle -PrustTestSigning=true :app:assembleRelease
-out=app/build/rust-edition
-apk=LogVar-Rust-16.0.0-rust-beta.1-arm64-v8a.apk
+out="app/build/rust-edition/$version"
+apk="LogVar-Rust-$version-arm64-v8a.apk"
 mkdir -p "$out"
 cp app/build/outputs/apk/release/*arm64-v8a*release.apk "$out/$apk"
 python3 scripts/verify-rust-apk.py "$out/$apk" | tee "$out/APK-CHECKS.txt"

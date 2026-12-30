@@ -40,7 +40,9 @@ function startup() {
     if (options.port === 9321) this.once('listening', async () => {
       const url = 'http://127.0.0.1:' + this.address().port + '/_logvar/health';
       const result = await fetch(url);
-      if (!result.ok || !(await result.json()).ready) process.exit(2);
+      const health = await result.json();
+      if (!result.ok || !health.ready) process.exit(2);
+      if (health.version !== '15.0.0-rust-beta.1') process.exit(5);
       if (result.headers.get('x-logvar-edition') !== 'rust') process.exit(3);
       const expected = process.env.LOGVAR_TEST_ADDON ? 'rust+node' : 'node-fallback';
       if (result.headers.get('x-logvar-processing') !== expected) process.exit(4);

@@ -39,6 +39,10 @@ jobs:
           echo '31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26  gradle.zip' | sha256sum -c -
           unzip -q gradle.zip
           echo "$RUNNER_TEMP/gradle-$GRADLE_VERSION/bin" >> "$GITHUB_PATH"
+      - name: Check Android, embedded server and Rust versions
+        run: |
+          version=$(python3 scripts/rust-version.py)
+          echo "EDITION_VERSION=$version" >> "$GITHUB_ENV"
       - name: Prepare embedded dependencies
         run: |
           npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
@@ -69,10 +73,10 @@ jobs:
       - name: Sign with an ephemeral test key and verify the APK
         run: |
           ./scripts/build-rust-apk.sh
-          cp "$RUNNER_TEMP/rust-tests.txt" app/build/rust-edition/
+          cp "$RUNNER_TEMP/rust-tests.txt" "app/build/rust-edition/$EDITION_VERSION/"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: LogVar-Rust-arm64-v8a-${{ github.run_id }}-${{ github.run_attempt }}
-          path: app/build/rust-edition/
+          name: LogVar-Rust-${{ env.EDITION_VERSION }}-arm64-v8a-${{ github.run_id }}-${{ github.run_attempt }}
+          path: app/build/rust-edition/${{ env.EDITION_VERSION }}/
           if-no-files-found: error
           retention-days: 14

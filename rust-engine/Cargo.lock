@@ -188,7 +188,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "logvar-engine"
-version = "16.0.0-rust-beta.1"
+version = "15.0.0-rust-beta.1"
 dependencies = [
  "axum",
  "regex",

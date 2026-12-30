@@ -18,7 +18,9 @@ subprocess.run([tools/"zipalign", "-c", "4", apk], check=True)
 manifest = subprocess.check_output([tools/"aapt", "dump", "badging", apk], text=True)
 print(manifest.splitlines()[0])
 assert "package: name='app.logvar.rust'" in manifest
-assert "versionName='16.0.0-rust-beta.1'" in manifest
+version = subprocess.check_output([sys.executable, root/"scripts/rust-version.py"], text=True).strip()
+assert f"versionName='{version}'" in manifest
+assert apk.name == f"LogVar-Rust-{version}-arm64-v8a.apk"
 assert "versionCode='20'" in manifest
 assert "application-label:'LogVar Rust'" in manifest
 
