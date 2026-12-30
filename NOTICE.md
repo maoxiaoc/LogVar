@@ -48,3 +48,7 @@ library with a transitional Node-API adapter. The original Forward and Rex modul
 remain maintained on main. The Gradle build collects license files from the
 Cargo.lock dependency graph in assets/RUST-NOTICES.txt. This test build retains
 the original embedded Node runtime and the distribution caveat above.
+
+## 分发说明
+
+本项目独立维护，未获上游或视频平台官方背书。项目名和图标的使用不授予第三方商标或图标许可。分发时应保留适用的版权和许可文本、标注修改，并按 AGPL-3.0 提供对应源码。直接依赖表不能代替完整的传递依赖与原生运行时许可核查。第三方内容的使用和再分发仍需遵守相应法律与平台规则。

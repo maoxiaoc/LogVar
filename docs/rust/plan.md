@@ -18,11 +18,13 @@
 3. 按兼容表逐行开发、验证、提交。每源需脱敏固定响应与获准网络实测，分别记录成功、正常空、部分、超时和失败。未通过的源继续由原版提供，不能把空数组视为成功。预先验证网络访问限制和请求隔离。
 4. 在 :server 进程增加内部引擎选择，默认旧版。仅一方拥有 9321 与可写数据。Rust 读取不可变配置快照，路由层传入请求级权限与检测上下文，按来源分组限并发、单调时钟截止、取消迟到任务，结果按配置顺序收集。先对同一批脱敏请求离线回放，再测试本机/LAN、真机重启和播放器。不重复向第三方发送用户查询。启动失败先释放监听再回退 Node，不能在鉴权失败时降级。
 5. 仅在兼容表、升级回滚、安全和真机长测通过后，独立提交剥离 Android 的 Node/V8、桥、assets 和构建依赖。先解除 ServiceStore 读取 globals.js 版本、RuntimeAssets 强依赖 node_modules、Gradle 绑定目录的耦合。保留独立服务及通用模块构建链。核查 AGPL-3.0、NOTICE、依赖许可和对应源码。
-6. 锁定 Actions SHA、JDK、Gradle、SDK/NDK、Rust 版本及 Cargo.lock，干净环境双构建核对差异。仅上传 arm64-v8a 测试 APK、SHA256、变更日志及测试报告作工作流产物。覆盖升级需原签名，由持有人安全签署，禁止提交密钥、公开 Release 或合并 main。
+6. 锁定 Actions SHA、JDK、Gradle、SDK/NDK、Rust 版本及 Cargo.lock，干净环境双构建核对差异。仅上传 arm64-v8a 测试 APK、SHA256、变更日志及测试报告作工作流产物。同包覆盖升级需保留 Rust 版自己的签名，由持有人安全签署，禁止提交密钥、公开 Release 或合并 main。
 
 ## 数据迁移
 
-继续使用 app.logvar 私有 files/nodejs-project 和 logvar SharedPreferences，allowBackup=false。升级先停服务，复用 .runtime-assets.lock，读取 config/.env、control.json、.cache/playback.json 与 prefs 原值。首次 Rust 接入只读旧格式，保留未知字段、Cookie、TOKEN、ADMIN_TOKEN、代理、source_order（含已停用项）、boot、foreground 和策略。已有文件缺失凭据或解析失败时禁止公开监听或重置凭据，交回旧引擎处理。新安装沿用现有初始化。后续若需变更格式，私有目录内备份，临时文件写入、同步、重新读取校验后原子替换，最后写迁移版本。中断重试应幂等。回滚恢复备份并用原播放器地址复验，缓存可重建部分单独版本化。不得把私有文件、请求 URL 或完整错误写入日志、测试夹具和产物。
+Rust 版使用 app.logvar.rust 的独立应用沙箱，禁止读取原版私有目录。新安装分别生成 API 和管理凭据。用户可手动迁移原版播放器 API Token，具体操作见[安装说明](../INSTALL.md)。切换时先停用占用 9321 的服务。
+
+同一 Rust 包内升级时保留未知配置和用户设置。若今后变更格式，先备份、校验并原子替换，异常中断时保留原文件。不得在鉴权异常时重置凭据或公开监听。不得把私有文件、请求 URL 或完整错误写入日志、测试夹具和产物。
 
 ## 依赖选择
 

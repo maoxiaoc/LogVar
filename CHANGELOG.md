@@ -1,4 +1,14 @@
-# 更新记录
+# LogVar Rust Edition 更新记录
+
+## 15.0.0-rust-beta.1 · 测试构建
+
+沿用 Android 15.0.0 功能版本，独立标识 Rust 引擎测试批次。包名为 `app.logvar.rust`，内部构建号为 20。提供混合引擎、播放器地址迁移和扩展格式隔离修复。尚未创建 Rust Release。
+
+[测试包说明与已知限制](docs/rust/CHANGELOG.md) · [原版更新记录](https://github.com/maoxiaoc/LogVar/blob/main/CHANGELOG.md)
+
+## 原版历史记录
+
+以下内容来自分支建立前的原版，旧安装方式及签名仅适用于原版。
 
 ## 测试版 15.0.0（2026-12-27）
 

@@ -6,9 +6,16 @@ title: "[问题] "
 
 <!-- 这是公开页面，请勿上传完整 API 地址、Token、Cookie、签名文件或未脱敏日志。反馈不代表维护者承诺修复或响应时间。 -->
 
+### 涉及的版本
+
+- [ ] LogVar Android 原版
+- [ ] LogVar Rust Edition
+- [ ] Forward
+- [ ] Rex
+
 ### 使用环境
 
-- Logvar 版本：
+- 完整版本号及构建来源（Release / Actions / 本地）
 - 手机型号 / Android 版本：
 - APK 架构：
 - 网络环境（Wi-Fi / 热点 / 移动数据）：
