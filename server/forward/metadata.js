@@ -1,4 +1,4 @@
-const version = '1.4.0';
+const version = '1.4.1';
 
 export default {
   id: 'logvar.danmu',
@@ -32,6 +32,8 @@ export default {
       description: '填写 0～30 的数字，未填写时为 1。' },
   ],
   globalActions: [
+    { id: 'sourceCheck', title: '弹幕源检测', functionName: 'checkDanmuSources' },
+    { id: 'clearDanmuCache', title: '清理弹幕缓存', functionName: 'clearDanmuCacheAction' },
     { id: 'dandanLogin', title: '弹弹play 登录状态检测', functionName: 'checkDandanLogin' },
     { id: 'dandanLogout', title: '退出弹弹play 并清空账号密码', functionName: 'logoutDandan' },
   ],
@@ -41,6 +43,5 @@ export default {
     { id: 'searchDanmu', title: '搜索弹幕', functionName: 'searchDanmu', type: 'danmu', params: [], cacheDuration: 0 },
     { id: 'getDetail', title: '选择分集', functionName: 'getDetailById', type: 'danmu', params: [], cacheDuration: 0 },
     { id: 'getComments', title: '加载弹幕', functionName: 'getCommentsById', type: 'danmu', params: [], cacheDuration: 0 },
-    { id: 'clearDanmuCache', title: '清理弹幕缓存', functionName: 'clearDanmuCache', params: [], cacheDuration: 0 },
   ],
 };

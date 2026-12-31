@@ -306,7 +306,7 @@ function logvarCallback(name, params) {
     currentLogvar = createLogvarRuntime();
     currentLogvar.attachDandanSession(dandanSession);
     try {
-      if (name === 'checkDandanLogin' || name === 'logoutDandan') return await currentLogvar[name](params);
+      if (name === 'checkDandanLogin' || name === 'logoutDandan' || name === 'checkDanmuSources') return await currentLogvar[name](params);
       const trace = (params?.commentId ?? params?.animeId) !== '__empty__';
       if (trace) await tracePlayback(name, params || {}, '开始');
       const value = await currentLogvar[name](params);
@@ -334,6 +334,24 @@ function searchDanmu(params) { return logvarCallback('searchDanmu', params); }
 function getDetailById(params) { return logvarCallback('getDetailById', params); }
 function getCommentsById(params) { return logvarCallback('getCommentsById', params); }
 function clearDanmuCache(params) { return logvarCallback('clearDanmuCache', params); }
+async function clearDanmuCacheAction(params) {
+  if (params?.callbackUrl) return {message:'请在模块操作中清理缓存'};
+  try {
+    await clearDanmuCache({});
+    return {message:'✅ 弹幕缓存已清理'};
+  } catch { return {message:'❌ 弹幕缓存清理失败'}; }
+}
+async function checkDanmuSources(params) {
+  if (params?.callbackUrl) return {message:'请在模块操作中检测弹幕源'};
+  const message = await logvarCallback('checkDanmuSources', params || {});
+  if (typeof Widget.alert === 'function') {
+    try {
+      await Widget.alert({title:'弹幕源检测',message,confirmText:'确定'});
+      return {};
+    } catch {}
+  }
+  return {message};
+}
 function checkDandanLogin(params) { return logvarCallback('checkDandanLogin', params); }
 function logoutDandan(params) { return logvarCallback('logoutDandan', params); }
 async function dandanLoginReport(params) {

@@ -652,7 +652,8 @@ export default class DandanSource extends BaseSource {
   }
 
   // 接收 mergedSources 参数，包含所有参与合并的具体源链接信息，用于避免重复获取
-  async getEpisodeDanmu(id, mergedSources = []) {
+  async getEpisodeDanmu(id, mergedSources = [], nativeOnly = false) {
+    if (nativeOnly) return fetchDandanComments(id);
     let allDanmus = [];
     const coveredSources = new Set((mergedSources || []).map((m) => {
       const src = typeof m === 'string' ? m.split(':')[0] : m?.logicalSource;

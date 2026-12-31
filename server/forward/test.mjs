@@ -202,7 +202,9 @@ assert.equal(h.api.danmuSearchTitle({ title: '手动搜索', seriesName: '原剧
 assert.equal(typeof h.api.displayModeTitle,'function','来源标签必须按本次处理策略重新生成');
 assert.equal(metadata.globalParams.find(p => p.name === 'groupMinute').type, 'input', '去重间隔必须是可键入数字的输入框');
 assert.ok(!metadata.globalParams.some(p => p.name === 'cacheMode'), '缓存自动使用，不显示缓存策略选择');
-assert.ok(metadata.modules.some(m => m.functionName === 'clearDanmuCache' && m.title === '清理弹幕缓存'));
+assert.ok(!metadata.modules.some(m => m.title === '清理弹幕缓存'));
+assert.ok(metadata.globalActions.some(m => m.functionName === 'clearDanmuCacheAction' && m.title === '清理弹幕缓存'));
+assert.ok(metadata.globalActions.some(m => m.functionName === 'checkDanmuSources' && m.title === '弹幕源检测'));
 assert.ok(code.startsWith('var WidgetMetadata = '));
 for (const module of metadata.modules) assert.equal(typeof h.context[module.functionName], 'function');
 for (const action of metadata.globalActions) assert.equal(typeof h.context[action.functionName], 'function');
@@ -569,13 +571,36 @@ const lifecycleParams = { title: anime.animeTitle, enabledSources: 'tencent,dand
   for (const [reply, reason] of [
     [()=>({status:200,data:{comments:[]}}),/弹幕 0 条/],
     [()=>({status:302,headers:{location:'http://cdn.example.org/unsafe'}}),/不安全/],
-    [()=>{throw Error('HTTP 302: Redirect')},/未提供 302/],
+    [()=>{throw Error('HTTP 302: Redirect')},/未完成 302/],
     [()=>({status:500,data:{comments:[]}}),/HTTP 500/],
   ]) {
     const probe = host(new Map([[stateKey,JSON.stringify({animes:[],episodeIds:[{id:10002,url:'dandan:11',title:'【dandan】 第1集'}],episodeNum:10002})]]),withLogin(reply),false);
     assert.equal((await probe.context.getCommentsById({...signed,commentId:10002})).count,0);
-    assert.equal(probe.requests.length,2);
+    assert.equal(probe.requests.length,reason.test('未完成 302') ? 3 : 2);
     assert.match((await probe.context.playbackReport({}))[0].description,reason);
+  }
+  for (const number of [1,3]) {
+    const episodeId = 198470000 + number;
+    const direct = host(new Map(),withLogin((url,opts)=>{
+      if (url.includes('/bangumi/')) return {status:200,data:{bangumi:{...anime,episodes:Array.from({length:12},(_,i)=>({
+        episodeId:198470001+i,episodeTitle:'第'+(i+1)+'话 测试',
+      }))}}};
+      if (!url.includes('/comment/')) return lifecycleResponse(absolute(url.slice(gateway.length)));
+      if (!opts.allow_redirects) {
+        if (number === 1) throw Error('HTTP 302: Redirect');
+        return {status:302,headers:{}};
+      }
+      return {status:200,data:{comments:[rawComment(1,'第'+number+'集跳转成功')]}};
+    }),false);
+    const p = {...signed,type:'tv',seriesName:anime.animeTitle,season:'1',episode:String(number),tmdbId:'311842'};
+    const {animes:[work]} = await direct.context.searchDanmu(p);
+    const list = await direct.context.getDetailById({...p,animeId:work.animeId});
+    const result = await direct.context.getCommentsById({...p,commentId:list[number-1].episodeId});
+    assert.equal(result.comments[0].m,'第'+number+'集跳转成功');
+    const loads = direct.requests.filter(r=>r.url.includes('/comment/'));
+    assert.deepEqual(loads.map(r=>r.options.allow_redirects),[false,true]);
+    assert.ok(loads.every(r=>r.url.startsWith(gateway+'/v2/comment/'+episodeId+'?')));
+    assert.match((await direct.context.playbackReport({}))[0].description,/302 由播放器跟随/);
   }
 }
 const searching = host(lifecycleStore, lifecycleResponse, false);
@@ -827,6 +852,46 @@ const fixtureStore = () => new Map([[stateKey, JSON.stringify({ animes: [], epis
   episodeIds: [{ id: 10002, url: 'dandan:one$$$tencent:two$$$imgo:three', title: '【dandan&imgo&tencent】 第1集' }],
 })]]);
 const three = { enabledSources: 'dandan,tencent,imgo', groupMinute: 0 };
+
+{
+  const mocks = `
+  for(const [key] of samples) {
+    const adapter = getSourceByKey(key);
+    adapter.search = async title => (await httpGet('https://fixture.invalid/search/'+key)).data;
+    adapter.handleAnimes = async (_, title, items, details) => {
+      details.set(key,{links:[{url:key+':11'}]});
+    };
+    adapter.getEpisodeDanmu = async id => (await httpGet('https://fixture.invalid/comments/'+key+'/'+id)).data;
+    adapter.formatComments = data=>data;
+  }`;
+  const saved = new Map([['unrelated','keep']]);
+  let mode = 'ok';
+  const probe = host(saved,url=>{
+    if (mode === 'all') throw Error('network');
+    if (mode === 'partial' && url.endsWith('dandan/11')) throw Error('ETIMEDOUT');
+    if (mode === 'partial' && url.endsWith('search/renren')) throw Error('network');
+    if (mode === 'zero' && url.endsWith('hanjutv/11')) return ok([]);
+    return ok([dataComment(1,'样本')]);
+  },false,undefined,mocks);
+  const run = () => probe.context.checkDanmuSources({enabledSources:'dandan'});
+  assert.equal((await run()).message,'✅ 弹幕源全部可用');
+  assert.equal(probe.requests.length,20);
+  mode='partial';
+  assert.equal((await run()).message,'❌ 弹弹play：请求超时\n❌ 人人影视：请求失败');
+  mode='zero';
+  assert.equal((await run()).message,'❌ 韩剧TV：无弹幕');
+  mode='all';
+  const alerts=[];
+  probe.context.Widget.alert = async opts=>alerts.push(opts);
+  await run();
+  assert.equal(alerts.length,1);
+  assert.equal(alerts[0].message,'❌ 暂无可用弹幕源');
+  assert.equal(alerts[0].confirmText,'确定');
+  assert.deepEqual([...saved],[['unrelated','keep']]);
+  assert.equal((await probe.context.clearDanmuCacheAction()).message,'✅ 弹幕缓存已清理');
+  probe.context.Widget.storage.set = async () => {};
+  assert.equal((await probe.context.clearDanmuCacheAction()).message,'❌ 弹幕缓存清理失败');
+}
 
 // Keep the bundled Dandan adapter intact while Tencent remains healthy.
 {

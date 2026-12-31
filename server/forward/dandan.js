@@ -132,8 +132,8 @@ export function configureDandan(params) {
     try {
       if (!/^\/v2\/(?:search\/(?:anime|episodes)|(?:bangumi|comment)\/[1-9]\d*)(?:\?|$)/.test(path)) fail('请求路径无效');
       let token = auth && (session.token || await acquire());
-      const authorized = () => get(gateway + path, {
-        ...options, headers: { ...options.headers, Authorization: 'Bearer ' + token }, allow_redirects: false,
+      const authorized = (follow = false) => get(gateway + path, {
+        ...options, headers: { ...options.headers, Authorization: 'Bearer ' + token }, allow_redirects: follow,
       });
       let response = token ? await authorized() : await get(anonymousUrl(path), options);
       const expired = r => statusOf(r) === 401 || Number(r?.data?.errorCode) === 401;
@@ -146,10 +146,17 @@ export function configureDandan(params) {
         if (expired(response) && session.token === token) session.token = null;
       }
       if (token && kind === '弹幕' && statusOf(response) === 302) {
-        const cdn = response.headers?.location || response.headers?.Location;
-        if (!cdn) fail('播放器未提供 302 地址');
-        if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:443)?\/[^\s\\]*$/i.test(cdn) || cdn.includes(token)) fail('不安全的弹幕地址');
-        response = await get(cdn, { headers: { Accept: 'application/json' }, allow_redirects: false });
+        const cdn = Object.entries(response.headers || {}).find(([k]) => k.toLowerCase() === 'location')?.[1];
+        if (cdn) {
+          if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(:443)?\/[^\s\\]*$/i.test(cdn) || cdn.includes(token)) fail('不安全的弹幕地址');
+          response = await get(cdn, { headers: { Accept: 'application/json' }, allow_redirects: false });
+        } else {
+          // Rex can hide Location and throw HTTP 302. Retry the original GET
+          // once, using the host's native cross-origin redirect handling.
+          notices.add('弹弹play 302 由播放器跟随');
+          response = await authorized(true);
+          if (statusOf(response) === 302) fail('播放器未完成 302 跳转');
+        }
       }
       const result = checkResponse(response, kind, !!token);
       notices.add(route + ' ' + kind + '成功');

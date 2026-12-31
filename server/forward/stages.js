@@ -3,6 +3,7 @@
 export const LIMITS = Object.freeze({ search: 5000, comments: 10000, total: 30000, request: 15000 });
 let active;
 export const sourceFailed = source => !!active?.failures.has(source);
+export const sourceTimedOut = source => !!active?.timeouts.has(source);
 
 // Some adapters turn network failures into []. Keep the transport signal
 // separate from a successful request which genuinely returned no records.
@@ -11,9 +12,11 @@ export function trackRequest(source, request) {
     const stage = active;
     try {
       const response = await request(...args);
+      if ([408, 504].includes(response?.status)) stage?.timeouts.add(source);
       if (response?.status >= 400 && response.status !== 404) stage?.failures.add(source);
       return response;
     } catch (error) {
+      if (/超时|等待已结束|timeout|timed?\s*out|HTTP (408|504)/i.test(String(error?.message || error))) stage?.timeouts.add(source);
       stage?.failures.add(source);
       throw error;
     }
@@ -111,7 +114,7 @@ function close(stage) {
 
 export async function withStage(kind, operation, empty) {
   const startedAt = Date.now();
-  const stage = { kind, startedAt, deadline: startedAt + LIMITS.total, requests: new Set(), inflight: new Map(), failures: new Set(), closed: false };
+  const stage = { kind, startedAt, deadline: startedAt + LIMITS.total, requests: new Set(), inflight: new Map(), failures: new Set(), timeouts: new Set(), closed: false };
   active = stage;
   if (!timers()) {
     console.warn('[LogVar] 宿主无计时器；仅在请求返回时检查预算，在途请求由播放器结束，不能保证5秒/10秒窗口或30秒上限。');

@@ -15,7 +15,7 @@ import { extractEpisodeTitle } from '../danmu_api/utils/common-util.js';
 import { convertToDanmakuJson } from '../danmu_api/utils/danmu-util.js';
 import { MERGE_DELIMITER, alignSourceTimelines } from '../danmu_api/utils/merge-util.js';
 import { stripLinkOffset, applyOffset } from '../danmu_api/utils/offset-util.js';
-import { withStage, collectStage, widgetRequest, logTiming, sourceFailed } from './stages.js';
+import { withStage, collectStage, widgetRequest, logTiming, sourceFailed, sourceTimedOut } from './stages.js';
 import { getCached, putCached, clearModuleCache, beginCacheCallback, cacheEpoch, findPrepared, savePrepared, cachedParts, bypassCache } from './cache.js';
 import { sha256 } from '../danmu_api/utils/codec-util.js';
 import { configureDandan, dandanFailure } from './dandan.js';
@@ -476,6 +476,73 @@ export function selectComments(sourceResults, mode) {
   return selectCommentResult(sourceResults, mode).comments;
 }
 
+async function downloadPart(instance, source, link, url, checking = false) {
+  const rawId = link.startsWith(source + ':') ? link.slice(source.length + 1) : link;
+  const meta = stripLinkOffset(rawId);
+  let id = meta.cleanUrl;
+  if (source === 'bilibili' && /^https?:\/\/b23\.tv\//i.test(id)) {
+    const response = await widgetRequest(options => Widget.http.get(id, options), { allow_redirects: false });
+    const location = response.headers?.location || response.headers?.Location;
+    if (location) id = new URL(location, id).toString();
+  }
+  const raw = checking && source === 'dandan' ? await instance.getEpisodeDanmu(id, [], true)
+    : await instance.getEpisodeDanmu(id, url.split(MERGE_DELIMITER));
+  const valid = normalizeSourceComments(instance.formatComments(raw), source);
+  if (!meta.offset) return valid;
+  const duration = valid.reduce((max, item) => Math.max(max, Number(item.p.split(',')[0])), 1);
+  return applyOffset(valid, meta.offset, { usePercent: meta.percent, videoDuration: duration });
+}
+
+const samples = [
+  ['tencent', '腾讯视频', '斗罗大陆系列小剧场'],
+  ['iqiyi', '爱奇艺', '苍兰诀第2季'],
+  ['imgo', '芒果TV', '大侦探第十一季'],
+  ['bilibili', 'B站', '我的三体第四季'],
+  ['youku', '优酷', '少年白马醉春风'],
+  ['dandan', '弹弹play', 'FX战士久留美'],
+  ['renren', '人人影视', '爱情怎么翻译'],
+  ['hanjutv', '韩剧TV', '苦尽柑来遇见你'],
+  ['hongguo', '红果短剧', '与君朝朝赴明月'],
+  ['hongguomanju', '红果漫剧', '全球终考'],
+];
+
+async function probeSource(source, title) {
+  const reason = fallback => {
+    if (sourceTimedOut(source)) return '请求超时';
+    if (source === 'dandan' && dandanFailure()) return dandanFailure().replace(/^弹弹play /, '');
+    return sourceFailed(source) ? '请求失败' : fallback;
+  };
+  try {
+    const instance = getSourceByKey(source);
+    const matches = await instance.search(title);
+    if (!matches || (Array.isArray(matches) && !matches.length)) return reason('无匹配作品');
+    const details = new Map();
+    await instance.handleAnimes(matches, title, [], details, null);
+    const link = [...details.values()].slice(0, 3).flatMap(work => work.links || [])
+      .find(ep => typeof ep?.url === 'string' && ep.url && !ep.url.includes(MERGE_DELIMITER));
+    if (!link) return reason('无有效分集');
+    const comments = await downloadPart(instance, source, link.url, link.url, true);
+    return comments.length ? '' : reason('无弹幕');
+  } catch (error) {
+    return reason(/超时|timeout|timed?\s*out/i.test(error?.message || '') ? '请求超时' : '请求失败');
+  }
+}
+
+export async function checkDanmuSources(params = {}) {
+  // Fresh callback core: no playback state restore, cache reads or saves.
+  Globals.init(normalizeConfig({ bilibiliCookie: params.bilibiliCookie }));
+  globals.deployPlatform = 'forward';
+  configureDandan(params);
+  const reasons = samples.map(() => '请求超时');
+  await withStage('check', () => Promise.all(samples.map(async ([source, , title], i) => {
+    reasons[i] = await probeSource(source, title);
+  })), null);
+  const errors = reasons.flatMap((reason, i) => reason ? ['❌ ' + samples[i][1] + '：' + reason] : []);
+  if (!errors.length) return '✅ 弹幕源全部可用';
+  if (errors.length === samples.length) return '❌ 暂无可用弹幕源';
+  return errors.join('\n');
+}
+
 export async function loadComments(url, title, params = {}, selectionOnly = false) {
   const enabled = new Set(globals.sourceOrderArr);
   const parts = url.includes(MERGE_DELIMITER)
@@ -498,18 +565,7 @@ export async function loadComments(url, title, params = {}, selectionOnly = fals
     try {
       const instance = getSourceByKey(part.source);
       if (!instance) return { ...part, comments: [] };
-      const rawId = part.id.startsWith(`${part.source}:`) ? part.id.slice(part.source.length + 1) : part.id;
-      const meta = stripLinkOffset(rawId);
-      let id = meta.cleanUrl;
-      if (part.source === 'bilibili' && /^https?:\/\/b23\.tv\//i.test(id)) {
-        const response = await widgetRequest(options => Widget.http.get(id, options), { allow_redirects: false });
-        const location = response.headers?.location || response.headers?.Location;
-        if (location) id = new URL(location, id).toString();
-      }
-      const raw = await instance.getEpisodeDanmu(id, url.split(MERGE_DELIMITER));
-      const valid = normalizeSourceComments(instance.formatComments(raw), part.source);
-      const duration = valid.reduce((max, item) => Math.max(max, Number(item.p.split(',')[0])), 1);
-      const comments = meta.offset ? applyOffset(valid, meta.offset, { usePercent: meta.percent, videoDuration: duration }) : valid;
+      const comments = await downloadPart(instance, part.source, part.id, url);
       return { ...part, comments, failed: !comments.length && sourceFailed(part.source) };
     } catch (_) {
       console.warn(`[LogVar] ${part.source} 获取失败，继续使用其他来源。`);
