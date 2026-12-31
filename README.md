@@ -10,7 +10,7 @@
 |---|---|---|
 | **Android 原版** · 16.0.0-beta | 播放器支持自定义弹幕 API，使用手机运行 Node.js 服务 | [APK 与校验文件](https://github.com/maoxiaoc/LogVar/releases/tag/v16.0.0-beta) |
 | **Rust 版** · 15.0.0-rust-beta.1 | 测试混合引擎，独立应用 ID | [测试说明与构建](https://github.com/maoxiaoc/LogVar/tree/rust-edition) |
-| **Forward / Rex** · 1.4.1 测试版 | 支持 JavaScript 弹幕模块的播放器，无需手机提供服务 | [固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js) · [1.3.1 正式版](https://github.com/maoxiaoc/LogVar/releases/tag/widget-v1.3.1) |
+| **Forward / Rex** · 1.4.1 正式版 | 支持 JavaScript 弹幕模块的播放器，无需手机提供服务 | [固定导入链接](https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js) · [1.4.1 正式版](https://github.com/maoxiaoc/LogVar/releases/tag/widget-v1.4.1) |
 
 ## Android 快速使用
 
@@ -34,7 +34,7 @@
 
 ## Forward / Rex 模块
 
-将下面的固定地址粘贴到播放器的模块导入页面。后续刷新模块即可检查更新。当前提供 **1.4.1 测试版**，支持[弹幕源检测和缓存清理](server/forward/README.md#模块操作)，改进弹弹play 登录后的下载跳转。账号和密码可留空，填写后会通过第三方 NipaPlay 网关登录。
+将下面的固定地址粘贴到播放器的模块导入页面。后续刷新模块即可检查更新。当前提供 **1.4.1 正式版**，支持[弹幕源检测和缓存清理](server/forward/README.md#模块操作)，改进弹弹play 登录后的下载跳转。账号和密码可留空，填写后会通过第三方 NipaPlay 网关登录。
 
 ```text
 https://raw.githubusercontent.com/maoxiaoc/LogVar/main/server/dist/logvar.js

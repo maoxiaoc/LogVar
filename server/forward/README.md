@@ -1,8 +1,8 @@
 # LogVar Forward / Rex 通用弹幕模块
 
-## 1.4.1 通用版（测试版）
+## 1.4.1 通用版（正式版）
 
-Forward 和 Rex 共用 [logvar-1.4.1.js](../dist/logvar-1.4.1.js)。固定更新链接当前提供 1.4.1 测试版。
+Forward 和 Rex 共用 [logvar-1.4.1.js](../dist/logvar-1.4.1.js)。固定更新链接当前提供 1.4.1 正式版。
 
 ### 模块操作
 
@@ -52,7 +52,7 @@ node server/forward/convert-danmu.mjs bili-xml ass input.xml output.ass
 
 ## 下载与导入
 
-[测试版 1.4.1](../dist/logvar-1.4.1.js) · [正式版 1.3.1](../dist/logvar-1.3.1.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
+[正式版 1.4.1](../dist/logvar-1.4.1.js) · [上一正式版 1.3.1](../dist/logvar-1.3.1.js)。模块显示名称为 LogVar，ID 为 `logvar.danmu`。
 
 **固定导入与更新链接**
 
