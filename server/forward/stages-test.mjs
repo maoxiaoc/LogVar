@@ -48,6 +48,13 @@ try {
   assert.equal(settled[0].status,'fulfilled');
   assert.equal(settled[1].status,'rejected');
   assert.equal(requests,1,'Native completion after the window must not start another fallback');
+  now = 0;
+  const timeout = await withStage('check', () => Promise.all([
+    widgetRequest(() => new Promise(() => {})),
+    widgetRequest(opts => { assert.equal(opts.timeout,4000); now = 9100; return {}; }),
+  ]), 'partial');
+  assert.equal(timeout,'partial','A native completion after the probe budget must release partial results');
+  await assert.rejects(widgetRequest(() => { throw Error('late probe issued'); }), /等待已结束/);
 } finally {
   Date.now = originalNow;
   if (originalFlag === undefined) delete globalThis.__LOGVAR_HAS_TIMERS__;

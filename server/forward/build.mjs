@@ -228,7 +228,7 @@ DandanSource.prototype.getEpisodes = async function(id, title) {
           .replace('export async function httpGet(', 'async function unusedNodeHttpGet(')
           .replace('export async function httpPost(', 'async function unusedNodeHttpPost(')
           .replace('export async function httpGetWithStreamCheck(', 'async function unusedNodeStreamGet(');
-        const bridge = `import { widgetRequest } from ${JSON.stringify(path.join(root, 'forward/stages.js'))};
+        const bridge = `import { widgetRequest, hostHttp } from ${JSON.stringify(path.join(root, 'forward/stages.js'))};
 function normalizeHostResponse(response) {
   if (response && response.status === undefined && response.statusCode !== undefined) {
     response = { ...response, status: response.statusCode };
@@ -239,10 +239,10 @@ function normalizeHostResponse(response) {
   return response;
 }
 export async function httpGet(url, options = {}) {
-  return normalizeHostResponse(await widgetRequest(opts => Widget.http.get(url, opts), options, JSON.stringify(['GET', url, options])));
+  return normalizeHostResponse(await widgetRequest(opts => hostHttp(url, opts), options, JSON.stringify(['GET', url, options])));
 }
 export async function httpPost(url, body, options = {}) {
-  return normalizeHostResponse(await widgetRequest(opts => Widget.http.post(url, body, opts), options));
+  return normalizeHostResponse(await widgetRequest(opts => hostHttp(url, opts, body), options));
 }
 export async function httpGetWithStreamCheck(url, options = {}, check) {
   const response = await httpGet(url, options);
@@ -338,19 +338,26 @@ async function clearDanmuCacheAction(params) {
   if (params?.callbackUrl) return {message:'请在模块操作中清理缓存'};
   try {
     await clearDanmuCache({});
-    return {message:'✅ 弹幕缓存已清理'};
-  } catch { return {message:'❌ 弹幕缓存清理失败'}; }
+    return {message:'弹幕缓存已清理'};
+  } catch {
+    return showLogvarResult('清理弹幕缓存', '弹幕缓存清理失败，请重试');
+  }
 }
 async function checkDanmuSources(params) {
   if (params?.callbackUrl) return {message:'请在模块操作中检测弹幕源'};
-  const message = await logvarCallback('checkDanmuSources', params || {});
+  let message;
+  try { message = await logvarCallback('checkDanmuSources', params || {}); }
+  catch { message = '弹幕源检测未完成，请重试'; }
+  return showLogvarResult('弹幕源检测', message);
+}
+async function showLogvarResult(title, message) {
   if (typeof Widget.alert === 'function') {
     try {
-      await Widget.alert({title:'弹幕源检测',message,confirmText:'确定'});
+      await Widget.alert({title,message,confirmText:'确定'});
       return {};
     } catch {}
   }
-  return {message};
+  return {message:message.replace(/^✅ /,'')};
 }
 function checkDandanLogin(params) { return logvarCallback('checkDandanLogin', params); }
 function logoutDandan(params) { return logvarCallback('logoutDandan', params); }

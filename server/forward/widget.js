@@ -15,7 +15,7 @@ import { extractEpisodeTitle } from '../danmu_api/utils/common-util.js';
 import { convertToDanmakuJson } from '../danmu_api/utils/danmu-util.js';
 import { MERGE_DELIMITER, alignSourceTimelines } from '../danmu_api/utils/merge-util.js';
 import { stripLinkOffset, applyOffset } from '../danmu_api/utils/offset-util.js';
-import { withStage, collectStage, widgetRequest, logTiming, sourceFailed, sourceTimedOut } from './stages.js';
+import { withStage, collectStage, widgetRequest, hostHttp, logTiming, sourceFailed, sourceTimedOut, isRequestTimeout } from './stages.js';
 import { getCached, putCached, clearModuleCache, beginCacheCallback, cacheEpoch, findPrepared, savePrepared, cachedParts, bypassCache } from './cache.js';
 import { sha256 } from '../danmu_api/utils/codec-util.js';
 import { configureDandan, dandanFailure } from './dandan.js';
@@ -481,11 +481,24 @@ async function downloadPart(instance, source, link, url, checking = false) {
   const meta = stripLinkOffset(rawId);
   let id = meta.cleanUrl;
   if (source === 'bilibili' && /^https?:\/\/b23\.tv\//i.test(id)) {
-    const response = await widgetRequest(options => Widget.http.get(id, options), { allow_redirects: false });
+    const response = await widgetRequest(options => hostHttp(id, options), { allow_redirects: false });
     const location = response.headers?.location || response.headers?.Location;
     if (location) id = new URL(location, id).toString();
   }
-  const raw = checking && source === 'dandan' ? await instance.getEpisodeDanmu(id, [], true)
+  if (checking && ['tencent', 'imgo', 'iqiyi', 'bilibili', 'youku'].includes(source)) {
+    const { segmentList = [] } = await instance.getEpisodeDanmuSegments(id) || {};
+    // An opening sequence can be empty. Sample up to two later segments
+    // before reporting an empty sample, never scheduling the full episode.
+    for (const index of new Set([0, Math.floor(segmentList.length / 3), Math.floor(segmentList.length * 2 / 3)])) {
+      if (!segmentList[index]) continue;
+      const raw = await instance.getEpisodeSegmentDanmu(segmentList[index]);
+      const valid = normalizeSourceComments(instance.formatComments(raw), source);
+      if (valid.length) return valid;
+      if (sourceTimedOut(source)) break;
+    }
+    return [];
+  }
+  const raw = checking ? await instance.getEpisodeDanmu(id, [], true)
     : await instance.getEpisodeDanmu(id, url.split(MERGE_DELIMITER));
   const valid = normalizeSourceComments(instance.formatComments(raw), source);
   if (!meta.offset) return valid;
@@ -522,9 +535,9 @@ async function probeSource(source, title) {
       .find(ep => typeof ep?.url === 'string' && ep.url && !ep.url.includes(MERGE_DELIMITER));
     if (!link) return reason('无有效分集');
     const comments = await downloadPart(instance, source, link.url, link.url, true);
-    return comments.length ? '' : reason('无弹幕');
+    return comments.length ? '' : reason('样本无弹幕');
   } catch (error) {
-    return reason(/超时|timeout|timed?\s*out/i.test(error?.message || '') ? '请求超时' : '请求失败');
+    return reason(isRequestTimeout(error) ? '请求超时' : '请求失败');
   }
 }
 

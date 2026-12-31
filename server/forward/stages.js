@@ -4,6 +4,9 @@ export const LIMITS = Object.freeze({ search: 5000, comments: 10000, total: 3000
 let active;
 export const sourceFailed = source => !!active?.failures.has(source);
 export const sourceTimedOut = source => !!active?.timeouts.has(source);
+export const isRequestTimeout = error => /超时|等待已结束|timeout|timed?\s*out|-1001|HTTP (408|504)/i
+  .test([error?.code, error?.cause?.code, error?.message || error].join(' '));
+const CHECK_WINDOW = 9000;
 
 // Some adapters turn network failures into []. Keep the transport signal
 // separate from a successful request which genuinely returned no records.
@@ -16,7 +19,7 @@ export function trackRequest(source, request) {
       if (response?.status >= 400 && response.status !== 404) stage?.failures.add(source);
       return response;
     } catch (error) {
-      if (/超时|等待已结束|timeout|timed?\s*out|HTTP (408|504)/i.test(String(error?.message || error))) stage?.timeouts.add(source);
+      if (isRequestTimeout(error)) stage?.timeouts.add(source);
       stage?.failures.add(source);
       throw error;
     }
@@ -64,11 +67,22 @@ export function canWriteDetails(store) {
   return !scope || !stageExpired(scope.stage);
 }
 
+// Rex shortcuts ignore timeout. Only probes use the native request API
+// (seconds); the playback adapters retain their existing request semantics.
+export function hostHttp(url, options, data) {
+  if (active?.kind === 'check' && typeof Widget.http.request === 'function') {
+    const timeout = Math.max(3, Math.min(4, Math.ceil(options.timeout / 1000)));
+    return Widget.http.request({ ...options, url, timeout, method: data === undefined ? 'GET' : 'POST',
+      ...(data === undefined ? {} : { data }) });
+  }
+  return data === undefined ? Widget.http.get(url, options) : Widget.http.post(url, data, options);
+}
+
 export function widgetRequest(send, options = {}, key) {
   const stage = active;
   if (stageExpired(stage)) return Promise.reject(expired());
   if (key && stage?.inflight.has(key)) return stage.inflight.get(key);
-  const timeout = Math.min(LIMITS.request, Number(options.timeout) || LIMITS.request,
+  const timeout = Math.min(stage?.kind === 'check' ? 4000 : LIMITS.request, Number(options.timeout) || LIMITS.request,
     stage ? Math.max(1, stage.deadline - Date.now()) : LIMITS.request);
   const sendChecked = () => {
     // A timerless host can only check time at these boundaries. This stops
@@ -114,9 +128,17 @@ function close(stage) {
 
 export async function withStage(kind, operation, empty) {
   const startedAt = Date.now();
-  const stage = { kind, startedAt, deadline: startedAt + LIMITS.total, requests: new Set(), inflight: new Map(), failures: new Set(), timeouts: new Set(), closed: false };
+  const budget = kind === 'check' ? CHECK_WINDOW : LIMITS.total;
+  const stage = { kind, startedAt, deadline: startedAt + budget, requests: new Set(), inflight: new Map(), failures: new Set(), timeouts: new Set(), closed: false };
   active = stage;
   if (!timers()) {
+    if (kind === 'check') {
+      const deadline = new Promise(resolve => {
+        stage.checkpoint = () => { if (stageExpired(stage)) resolve(empty); };
+      });
+      try { return await Promise.race([operation(), deadline]); }
+      finally { close(stage); logTiming(kind, startedAt, { timers: false }); }
+    }
     console.warn('[LogVar] 宿主无计时器；仅在请求返回时检查预算，在途请求由播放器结束，不能保证5秒/10秒窗口或30秒上限。');
     try { return await operation(); } finally { close(stage); logTiming(kind, startedAt, { timers: false }); }
   }
@@ -125,7 +147,7 @@ export async function withStage(kind, operation, empty) {
     timer = setTimeout(() => {
       if (stage.collector) stage.collector();
       else { close(stage); resolve(empty); }
-    }, LIMITS.total);
+    }, budget);
   });
   try { return await Promise.race([Promise.resolve().then(operation), deadline]); }
   finally { clearTimeout(timer); close(stage); logTiming(kind, startedAt, { timers: true }); }

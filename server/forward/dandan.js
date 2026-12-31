@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { anonymousUrl, setPlayerDandanGet, dandanGet } from '../danmu_api/utils/dandan-transport.js';
 import { sha256 } from '../danmu_api/utils/codec-util.js';
-import { trackRequest, widgetRequest } from './stages.js';
+import { trackRequest, widgetRequest, hostHttp, isRequestTimeout } from './stages.js';
 
 const gateway = 'https://nipaplay.aimes-soft.com/dandanplay/api';
 const notices = new Set();
@@ -17,7 +17,7 @@ function fail(reason) {
 // Do not put native error messages, request options or signed URLs in the log.
 async function get(url, options) {
   try {
-    const response = await widgetRequest(opts => Widget.http.get(url, opts), options, 'dandan:' + url);
+    const response = await widgetRequest(opts => hostHttp(url, opts), options, 'dandan:' + url);
     if (typeof response?.data !== 'string') return response;
     let data;
     try { data = JSON.parse(response.data); } catch { data = null; }
@@ -26,8 +26,7 @@ async function get(url, options) {
     const status = Number(error?.response?.statusCode || error?.response?.status ||
       String(error?.message || error).match(/HTTP\s+(\d{3})/i)?.[1]);
     if (status) return { status, headers: error?.response?.headers || error?.headers };
-    const detail = [error?.code, error?.cause?.code, error?.message || error].join(' ');
-    fail(/timeout|timed?\s*out|超时/i.test(detail) ? '请求超时' : '请求失败');
+    fail(isRequestTimeout(error) ? '请求超时' : '请求失败');
   }
 }
 
@@ -68,14 +67,14 @@ async function login(userName, password) {
   if (userName.length > 200 || password.length > 512) fail('账号或密码过长');
   let response;
   try {
-    response = await widgetRequest(opts => Widget.http.post(gateway + '/v2/login', { userName, password }, opts), {
+    response = await widgetRequest(opts => hostHttp(gateway + '/v2/login', opts, { userName, password }), {
       headers: { 'Content-Type': 'application/json; charset=UTF-8', Accept: 'application/json' },
       allow_redirects: false,
     });
   } catch (error) {
     const status = Number(error?.response?.statusCode || error?.response?.status ||
       String(error?.message || error).match(/HTTP\s+(\d{3})/i)?.[1]);
-    if (!status) fail('登录请求失败，请检查网络');
+    if (!status) fail(isRequestTimeout(error) ? '登录请求超时' : '登录请求失败，请检查网络');
     response = { status };
   }
   const status = statusOf(response);

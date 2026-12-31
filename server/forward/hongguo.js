@@ -148,7 +148,7 @@ export default class HongguoWeb {
     return results;
   }
 
-  async getEpisodeDanmu(key) {
+  async getEpisodeDanmu(key, _mergedSources, sample = false) {
     const match = /^web:(\d{18,20}):(\d+)(?::s(\d+))?$/.exec(key);
     if (!match) return [];
     const [, id, episode] = match;
@@ -161,7 +161,7 @@ export default class HongguoWeb {
     // Stop at its end marker, or at a stagnant cursor / short-drama safety cap.
     const horizon = 600;
     let start = 0, offset = 0;
-    for (let page = 0; page < 24 && start < horizon; page++) {
+    for (let page = 0; page < (sample ? 3 : 24) && start < horizon; page++) {
       const body = await get(path + '&start_time=' + start + '&end_time=' + Math.min(horizon, start + 60)
         + '&video_duration=' + horizon + '&count=50&offset=' + offset);
       const data = body?.data;
@@ -172,7 +172,7 @@ export default class HongguoWeb {
         if (!m || !Number.isFinite(t) || t < 0) continue;
         comments.set(item.id || t + ':' + m, { p: t.toFixed(2) + ',1,16777215,[' + this.source + ']', m, t, like: 0 });
       }
-      if (!data.has_more) break;
+      if (!data.has_more || (sample && comments.size)) break;
       const next = Number(data.next_query_time_ms) / 1000;
       const nextOffset = Number(data.next_offset) || 0;
       if (next > start) start = next;

@@ -905,7 +905,7 @@ export default class HanjutvSource extends BaseSource {
 
   // ── 弹幕 ─────────────────────────────────────────────────────
 
-  async fetchEpisodeDanmuByRef(episodeRef) {
+  async fetchEpisodeDanmuByRef(episodeRef, sample = false) {
     const episodeId = String(episodeRef?.id || "").trim();
     if (!episodeId) return [];
 
@@ -921,7 +921,7 @@ export default class HanjutvSource extends BaseSource {
           let fromAxis = 0;
           let toAxis = DANMU_WINDOW_MS;
           let pageCount = 0;
-          const maxPages = 240;
+          const maxPages = sample ? 2 : 240;
 
           while (fromAxis < MAX_AXIS && pageCount < maxPages) {
             const resp = await httpGet(`${danmuHost}/api/danmu/playItem/list?pid=${episodeId}&prevId=${prevId}&fromAxis=${fromAxis}&toAxis=${toAxis}&offset=0`, {
@@ -933,6 +933,7 @@ export default class HanjutvSource extends BaseSource {
             pageCount++;
             const pageDanmus = Array.isArray(resp?.data?.danmus) ? resp.data.danmus : [];
             if (pageDanmus.length > 0) hostDanmus.push(...pageDanmus);
+            if (sample && hostDanmus.length) break;
 
             const hasMore = Number(resp?.data?.more ?? 0) === 1 || resp?.data?.more === true || resp?.data?.more === "1";
             const nextAxis = Number(resp?.data?.nextAxis ?? MAX_AXIS);
@@ -969,7 +970,7 @@ export default class HanjutvSource extends BaseSource {
       let prevId = 0;
       let fromAxis = 0;
       let pageCount = 0;
-      const maxPages = 120;
+      const maxPages = sample ? 2 : 120;
 
       while (fromAxis < MAX_AXIS && pageCount < maxPages) {
         try {
@@ -978,6 +979,7 @@ export default class HanjutvSource extends BaseSource {
           pageCount++;
           const pageDanmus = Array.isArray(data?.bulletchats) ? data.bulletchats : [];
           if (pageDanmus.length > 0) allDanmus.push(...pageDanmus);
+          if (sample && allDanmus.length) break;
 
           const hasMore = Number(data.more ?? 0) === 1 || data.more === true || data.more === "1";
           const nextAxis = Number(data.nextAxis ?? MAX_AXIS);
@@ -999,19 +1001,19 @@ export default class HanjutvSource extends BaseSource {
     return allDanmus;
   }
 
-  async getEpisodeDanmu(id) {
+  async getEpisodeDanmu(id, _mergedSources, sample = false) {
     const episodeRef = parseHanjutvEpisodeDanmuId(id);
     const refs = Array.isArray(episodeRef?.refs) ? episodeRef.refs.filter(item => item?.id) : [];
     if (refs.length === 0) return [];
 
     if (refs.length === 1) {
-      const comments = await this.fetchEpisodeDanmuByRef(refs[0]);
+      const comments = await this.fetchEpisodeDanmuByRef(refs[0], sample);
       return this.attachDanmuSourceLabel(comments, refs[0].rawId);
     }
 
     const results = await Promise.all(
       refs.map(async (ref) => {
-        const comments = await this.fetchEpisodeDanmuByRef(ref);
+        const comments = await this.fetchEpisodeDanmuByRef(ref, sample);
         return this.attachDanmuSourceLabel(comments, ref.rawId);
       })
     );
