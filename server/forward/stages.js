@@ -6,7 +6,17 @@ export const sourceFailed = source => !!active?.failures.has(source);
 export const sourceTimedOut = source => !!active?.timeouts.has(source);
 export const isRequestTimeout = error => /超时|等待已结束|timeout|timed?\s*out|-1001|HTTP (408|504)/i
   .test([error?.code, error?.cause?.code, error?.message || error].join(' '));
-const CHECK_WINDOW = 9000;
+const CHECK_WINDOW = 11000;
+const CHECK_REQUEST = 6000;
+const CHECK_RETRY = 3000;
+
+// An optional lookup that failed earlier must not turn a later empty
+// download into a timeout. Keep failure tracking scoped to the current step.
+export function beginProbeStep(source) {
+  if (active?.kind !== 'check') return;
+  active.failures.delete(source);
+  active.timeouts.delete(source);
+}
 
 // Some adapters turn network failures into []. Keep the transport signal
 // separate from a successful request which genuinely returned no records.
@@ -71,18 +81,34 @@ export function canWriteDetails(store) {
 // (seconds); the playback adapters retain their existing request semantics.
 export function hostHttp(url, options, data) {
   if (active?.kind === 'check' && typeof Widget.http.request === 'function') {
-    const timeout = Math.max(3, Math.min(4, Math.ceil(options.timeout / 1000)));
+    const timeout = Math.max(3, Math.min(CHECK_REQUEST / 1000, Math.ceil(options.timeout / 1000)));
     return Widget.http.request({ ...options, url, timeout, method: data === undefined ? 'GET' : 'POST',
       ...(data === undefined ? {} : { data }) });
   }
   return data === undefined ? Widget.http.get(url, options) : Widget.http.post(url, data, options);
 }
 
+// Retry a transient GET at its point of failure, not the entire source.
+// Never replay login or other POSTs. Both attempts share the probe deadline.
+export async function widgetGet(url, options = {}, key) {
+  const stage = active;
+  const send = opts => hostHttp(url, opts);
+  try {
+    const response = await widgetRequest(send, options, key);
+    if (stage?.kind !== 'check' || ![408,504].includes(response?.statusCode ?? response?.status)
+        || stage.closed || stage.deadline - Date.now() < CHECK_RETRY) return response;
+  } catch (error) {
+    if (stage?.kind !== 'check' || stage.closed || !isRequestTimeout(error)
+        || stage.deadline - Date.now() < CHECK_RETRY) throw error;
+  }
+  return widgetRequest(send, { ...options, timeout: CHECK_RETRY }, key);
+}
+
 export function widgetRequest(send, options = {}, key) {
   const stage = active;
   if (stageExpired(stage)) return Promise.reject(expired());
   if (key && stage?.inflight.has(key)) return stage.inflight.get(key);
-  const timeout = Math.min(stage?.kind === 'check' ? 4000 : LIMITS.request, Number(options.timeout) || LIMITS.request,
+  const timeout = Math.min(stage?.kind === 'check' ? CHECK_REQUEST : LIMITS.request, Number(options.timeout) || LIMITS.request,
     stage ? Math.max(1, stage.deadline - Date.now()) : LIMITS.request);
   const sendChecked = () => {
     // A timerless host can only check time at these boundaries. This stops

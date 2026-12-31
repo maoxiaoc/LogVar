@@ -51,7 +51,7 @@ try {
   now = 0;
   const timeout = await withStage('check', () => Promise.all([
     widgetRequest(() => new Promise(() => {})),
-    widgetRequest(opts => { assert.equal(opts.timeout,4000); now = 9100; return {}; }),
+    widgetRequest(opts => { assert.equal(opts.timeout,6000); now = 11100; return {}; }),
   ]), 'partial');
   assert.equal(timeout,'partial','A native completion after the probe budget must release partial results');
   await assert.rejects(widgetRequest(() => { throw Error('late probe issued'); }), /等待已结束/);

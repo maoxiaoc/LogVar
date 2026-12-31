@@ -132,7 +132,7 @@ DandanSource.prototype.getEpisodes = async function(id, title) {
       builder.onLoad({ filter: /[\\/]sources[\\/](?:tencent|mango|iqiyi|youku|bilibili)\.js$/ }, async args => {
         const text = await readFile(args.path, 'utf8');
         const start = text.indexOf('async getEpisodeDanmu(id)');
-        const end = text.indexOf('async getEpisodeDanmuSegments(id)', start);
+        const end = text.indexOf('async getEpisodeDanmuSegments(', start);
         if (start < 0 || end < 0) throw new Error('Full-episode adapter no longer matches core: ' + args.path);
         let method = text.slice(start, end)
           .replace(/const (results|settled) = await Promise\.allSettled\((promises|batch)\);/g,
@@ -228,7 +228,7 @@ DandanSource.prototype.getEpisodes = async function(id, title) {
           .replace('export async function httpGet(', 'async function unusedNodeHttpGet(')
           .replace('export async function httpPost(', 'async function unusedNodeHttpPost(')
           .replace('export async function httpGetWithStreamCheck(', 'async function unusedNodeStreamGet(');
-        const bridge = `import { widgetRequest, hostHttp } from ${JSON.stringify(path.join(root, 'forward/stages.js'))};
+        const bridge = `import { widgetRequest, widgetGet, hostHttp } from ${JSON.stringify(path.join(root, 'forward/stages.js'))};
 function normalizeHostResponse(response) {
   if (response && response.status === undefined && response.statusCode !== undefined) {
     response = { ...response, status: response.statusCode };
@@ -239,7 +239,7 @@ function normalizeHostResponse(response) {
   return response;
 }
 export async function httpGet(url, options = {}) {
-  return normalizeHostResponse(await widgetRequest(opts => hostHttp(url, opts), options, JSON.stringify(['GET', url, options])));
+  return normalizeHostResponse(await widgetGet(url, options, JSON.stringify(['GET', url, options])));
 }
 export async function httpPost(url, body, options = {}) {
   return normalizeHostResponse(await widgetRequest(opts => hostHttp(url, opts, body), options));
@@ -306,7 +306,12 @@ function logvarCallback(name, params) {
     currentLogvar = createLogvarRuntime();
     currentLogvar.attachDandanSession(dandanSession);
     try {
-      if (name === 'checkDandanLogin' || name === 'logoutDandan' || name === 'checkDanmuSources') return await currentLogvar[name](params);
+      if (name === 'checkDandanLogin' || name === 'logoutDandan') return await currentLogvar[name](params);
+      if (name === 'checkDanmuSources') {
+        const message = await currentLogvar.checkDanmuSources(params);
+        await tracePlayback(name, {}, currentLogvar.probeReport);
+        return message;
+      }
       const trace = (params?.commentId ?? params?.animeId) !== '__empty__';
       if (trace) await tracePlayback(name, params || {}, '开始');
       const value = await currentLogvar[name](params);

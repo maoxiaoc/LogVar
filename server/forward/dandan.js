@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { anonymousUrl, setPlayerDandanGet, dandanGet } from '../danmu_api/utils/dandan-transport.js';
 import { sha256 } from '../danmu_api/utils/codec-util.js';
-import { trackRequest, widgetRequest, hostHttp, isRequestTimeout } from './stages.js';
+import { trackRequest, widgetRequest, widgetGet, hostHttp, isRequestTimeout } from './stages.js';
 
 const gateway = 'https://nipaplay.aimes-soft.com/dandanplay/api';
 const notices = new Set();
@@ -17,7 +17,7 @@ function fail(reason) {
 // Do not put native error messages, request options or signed URLs in the log.
 async function get(url, options) {
   try {
-    const response = await widgetRequest(opts => hostHttp(url, opts), options, 'dandan:' + url);
+    const response = await widgetGet(url, options, 'dandan:' + url);
     if (typeof response?.data !== 'string') return response;
     let data;
     try { data = JSON.parse(response.data); } catch { data = null; }

@@ -15,7 +15,7 @@ import { extractEpisodeTitle } from '../danmu_api/utils/common-util.js';
 import { convertToDanmakuJson } from '../danmu_api/utils/danmu-util.js';
 import { MERGE_DELIMITER, alignSourceTimelines } from '../danmu_api/utils/merge-util.js';
 import { stripLinkOffset, applyOffset } from '../danmu_api/utils/offset-util.js';
-import { withStage, collectStage, widgetRequest, hostHttp, logTiming, sourceFailed, sourceTimedOut, isRequestTimeout } from './stages.js';
+import { withStage, collectStage, widgetGet, beginProbeStep, logTiming, sourceFailed, sourceTimedOut, isRequestTimeout } from './stages.js';
 import { getCached, putCached, clearModuleCache, beginCacheCallback, cacheEpoch, findPrepared, savePrepared, cachedParts, bypassCache } from './cache.js';
 import { sha256 } from '../danmu_api/utils/codec-util.js';
 import { configureDandan, dandanFailure } from './dandan.js';
@@ -481,12 +481,14 @@ async function downloadPart(instance, source, link, url, checking = false) {
   const meta = stripLinkOffset(rawId);
   let id = meta.cleanUrl;
   if (source === 'bilibili' && /^https?:\/\/b23\.tv\//i.test(id)) {
-    const response = await widgetRequest(options => hostHttp(id, options), { allow_redirects: false });
+    const response = await widgetGet(id, { allow_redirects: false });
     const location = response.headers?.location || response.headers?.Location;
     if (location) id = new URL(location, id).toString();
   }
   if (checking && ['tencent', 'imgo', 'iqiyi', 'bilibili', 'youku'].includes(source)) {
-    const { segmentList = [] } = await instance.getEpisodeDanmuSegments(id) || {};
+    const { segmentList = [], missingSession } = await instance.getEpisodeDanmuSegments(id, true) || {};
+    if (missingSession) return null;
+    if (segmentList.length) beginProbeStep(source);
     // An opening sequence can be empty. Sample up to two later segments
     // before reporting an empty sample, never scheduling the full episode.
     for (const index of new Set([0, Math.floor(segmentList.length / 3), Math.floor(segmentList.length * 2 / 3)])) {
@@ -519,7 +521,11 @@ const samples = [
   ['hongguomanju', '红果漫剧', '全球终考'],
 ];
 
-async function probeSource(source, title) {
+async function probeSource(source, title, report) {
+  const step = phase => {
+    beginProbeStep(source);
+    report.phase = phase;
+  };
   const reason = fallback => {
     if (sourceTimedOut(source)) return '请求超时';
     if (source === 'dandan' && dandanFailure()) return dandanFailure().replace(/^弹弹play /, '');
@@ -527,14 +533,18 @@ async function probeSource(source, title) {
   };
   try {
     const instance = getSourceByKey(source);
+    step('搜索');
     const matches = await instance.search(title);
     if (!matches || (Array.isArray(matches) && !matches.length)) return reason('无匹配作品');
     const details = new Map();
-    await instance.handleAnimes(matches, title, [], details, null);
+    step('分集');
+    await instance.handleAnimes(matches, title, [], details, null, source === 'imgo');
     const link = [...details.values()].slice(0, 3).flatMap(work => work.links || [])
       .find(ep => typeof ep?.url === 'string' && ep.url && !ep.url.includes(MERGE_DELIMITER));
     if (!link) return reason('无有效分集');
+    step('下载');
     const comments = await downloadPart(instance, source, link.url, link.url, true);
+    if (comments === null) return '缺少会话信息';
     return comments.length ? '' : reason('样本无弹幕');
   } catch (error) {
     return reason(isRequestTimeout(error) ? '请求超时' : '请求失败');
@@ -545,16 +555,28 @@ export async function checkDanmuSources(params = {}) {
   // Fresh callback core: no playback state restore, cache reads or saves.
   Globals.init(normalizeConfig({ bilibiliCookie: params.bilibiliCookie }));
   globals.deployPlatform = 'forward';
-  configureDandan(params);
-  const reasons = samples.map(() => '请求超时');
+  const loggedIn = configureDandan(params);
+  const started = Date.now();
+  const reports = samples.map(() => ({ phase: '搜索' }));
   await withStage('check', () => Promise.all(samples.map(async ([source, , title], i) => {
-    reasons[i] = await probeSource(source, title);
+    const report = reports[i];
+    report.reason = await probeSource(source, title, report);
+    report.ms = Date.now() - started;
   })), null);
+  const reasons = reports.map(report => report.reason ?? '请求超时');
+  probeReport = reports.map(({phase,ms},i) => {
+    const [key,name] = samples[i];
+    const route = key === 'dandan' ? (loggedIn ? ' NipaPlay' : ' Weeblify') : '';
+    const state = ms === undefined ? phase + '未完成' : reasons[i] ? phase + ' ' + reasons[i] : '正常';
+    return name + route + ' ' + state + ' ' + (ms ?? Date.now()-started) + 'ms';
+  }).join(' / ');
   const errors = reasons.flatMap((reason, i) => reason ? ['❌ ' + samples[i][1] + '：' + reason] : []);
   if (!errors.length) return '✅ 弹幕源全部可用';
   if (errors.length === samples.length) return '❌ 暂无可用弹幕源';
   return errors.join('\n');
 }
+
+export let probeReport = '';
 
 export async function loadComments(url, title, params = {}, selectionOnly = false) {
   const enabled = new Set(globals.sourceOrderArr);

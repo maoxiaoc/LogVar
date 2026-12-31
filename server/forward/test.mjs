@@ -105,6 +105,10 @@ const h = host();
     assert.equal(segmentList.length, 1);
     assert.equal(segmentList[0]._m_h5_tk, 'example');
     assert.equal(segmentList[0]._m_h5_tk_enc, 'exampleEnc');
+    const offset = client.requests.length;
+    const sample = await client.context.youku.getEpisodeDanmuSegments('https://v.youku.com/v_show/id_test.html', true);
+    assert.equal(sample.segmentList.length,1);
+    assert.ok(!client.requests.slice(offset).some(r=>r.url.includes('mmstat')));
   }
   let current = 0, peak = 0;
   const results = await queue(Array.from({ length: 35 }, (_, i) => async () => {
@@ -886,12 +890,17 @@ const three = { enabledSources: 'dandan,tencent,imgo', groupMinute: 0 };
   const nativeCalls = [];
   native.context.Widget.http.request = async opts => {
     nativeCalls.push(opts);
+    if (opts.url.endsWith('/search/imgo') && opts.timeout === 6) throw Error('ETIMEDOUT');
     if (opts.url.endsWith('/imgo/11')) return ok([]);
     if (opts.url.endsWith('/search/iqiyi')) throw Error('NSURLErrorDomain -1001');
     return ok([dataComment(1,'样本')]);
   };
   assert.equal((await native.context.checkDanmuSources()).message,'❌ 爱奇艺：请求超时');
-  assert.ok(nativeCalls.every(o=>o.timeout>=3 && o.timeout<=4 && o.method==='GET'));
+  assert.ok(nativeCalls.every(o=>o.timeout>=3 && o.timeout<=6 && o.method==='GET'));
+  for(const source of ['iqiyi','imgo']) {
+    assert.deepEqual(nativeCalls.filter(o=>o.url.endsWith('/search/'+source)).map(o=>o.timeout),[6,3]);
+  }
+  assert.match((await native.context.playbackReport({}))[0].description,/爱奇艺 搜索 请求超时.*芒果TV 正常/);
   assert.equal(nativeCalls.filter(o=>o.url.includes('/comments/imgo/')).length,2);
   mode='all';
   const alerts=[];
@@ -900,7 +909,11 @@ const three = { enabledSources: 'dandan,tencent,imgo', groupMinute: 0 };
   assert.equal(alerts.length,1);
   assert.equal(alerts[0].message,'❌ 暂无可用弹幕源');
   assert.equal(alerts[0].confirmText,'确定');
-  assert.deepEqual([...saved],[['unrelated','keep']]);
+  assert.equal(saved.get('unrelated'),'keep');
+  assert.equal(saved.size,2);
+  const report = (await probe.context.playbackReport({}))[0].description;
+  assert.match(report,/弹弹play Weeblify 下载 请求超时/);
+  assert.match(report,/韩剧TV 下载 样本无弹幕/);
   assert.equal((await probe.context.clearDanmuCacheAction()).message,'弹幕缓存已清理');
   probe.context.Widget.storage.set = async () => {};
   await probe.context.clearDanmuCacheAction();

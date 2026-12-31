@@ -166,7 +166,7 @@ export default class MangoSource extends BaseSource {
     }
   }
 
-  async getEpisodes(id) {
+  async getEpisodes(id, sample = false) {
     try {
       log("info", `[mango] 获取分集列表: collection_id=${id}`);
 
@@ -176,7 +176,7 @@ export default class MangoSource extends BaseSource {
       let totalPages = 1;
 
       // 分页获取所有分集（按月份分页）
-      while (pageIndex < totalPages) {
+      while (pageIndex < totalPages && (!sample || pageIndex < 2)) {
         const url = `https://pcweb.api.mgtv.com/variety/showlist?allowedRC=1&collection_id=${id}&month=${month}&page=1&_support=10000000`;
 
         const response = await httpGet(url, {
@@ -202,6 +202,7 @@ export default class MangoSource extends BaseSource {
         if (data.data.list && data.data.list.length > 0) {
           allEpisodes.push(...data.data.list.filter(ep => ep.src_clip_id === id));
         }
+        if (sample && allEpisodes.some(ep => ep.video_id && ep.isnew !== '2' && ep.isIntact === '1')) break;
 
         // 第一次请求时获取总页数
         if (pageIndex === 0) {
@@ -421,7 +422,7 @@ export default class MangoSource extends BaseSource {
    * @param {Map|null} detailStore 详情缓存
    * @param {number|null} querySeason 目标季度
    */
-  async handleAnimes(sourceAnimes, queryTitle, curAnimes, detailStore = null, querySeason = null) {
+  async handleAnimes(sourceAnimes, queryTitle, curAnimes, detailStore = null, querySeason = null, sample = false) {
     const tmpAnimes = [];
 
     // 添加错误处理，确保sourceAnimes是数组
@@ -490,7 +491,7 @@ export default class MangoSource extends BaseSource {
           }
 
         // 电视剧/综艺类型处理
-        const eps = await this.getEpisodes(anime.mediaId);
+        const eps = await this.getEpisodes(anime.mediaId, sample);
 
         let links = [];
         for (let i = 0; i < eps.length; i++) {

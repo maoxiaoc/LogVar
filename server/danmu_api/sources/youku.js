@@ -452,7 +452,7 @@ export default class YoukuSource extends BaseSource {
     return contents;
   }
 
-  async getEpisodeDanmuSegments(id) {
+  async getEpisodeDanmuSegments(id, sample = false) {
     log("info", "[youku] 获取优酷弹幕分段列表...", id);
 
     if (!id) {
@@ -516,7 +516,8 @@ export default class YoukuSource extends BaseSource {
       const cnaUrl = "https://log.mmstat.com/eg.js";
       const tkEncUrl = "https://acs.youku.com/h5/mtop.com.youku.aplatform.weakget/1.0/?jsv=2.5.1&appKey=24679788";
       cna = '';
-      try {
+      // A diagnostic does not need the optional analytics identifier.
+      if (!sample) try {
         const cnaRes = await httpGet(cnaUrl, {
           headers: {
             "Content-Type": "application/json",
@@ -551,7 +552,10 @@ export default class YoukuSource extends BaseSource {
       const cookies = raw.join('; ');
       _m_h5_tk = cookies.match(/(?:^|[,;]\s*)_m_h5_tk=([^;,\s]+)/)?.[1];
       _m_h5_tk_enc = cookies.match(/(?:^|[,;]\s*)_m_h5_tk_enc=([^;,\s]+)/)?.[1];
-      if (!_m_h5_tk || !_m_h5_tk_enc) throw new Error('优酷响应头缺少完整的会话信息');
+      if (!_m_h5_tk || !_m_h5_tk_enc) {
+        if (sample) return { segmentList: [], missingSession: true };
+        throw new Error('优酷响应头缺少完整的会话信息');
+      }
     } catch (error) {
       log("error", "[youku] 获取 cna 或 tk_enc 失败:", error);
       return [];
