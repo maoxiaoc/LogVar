@@ -18,6 +18,8 @@ import { stripLinkOffset, applyOffset } from '../danmu_api/utils/offset-util.js'
 import { withStage, collectStage, widgetRequest, logTiming, sourceFailed } from './stages.js';
 import { getCached, putCached, clearModuleCache, beginCacheCallback, cacheEpoch, findPrepared, savePrepared, cachedParts, bypassCache } from './cache.js';
 import { sha256 } from '../danmu_api/utils/codec-util.js';
+import { configureDandan, dandanFailure } from './dandan.js';
+export { dandanReport, attachDandanSession, checkDandanLogin, logoutDandan } from './dandan.js';
 
 const STATE_KEY = `${metadata.id}.state.v1`;
 const EMPTY_ANIME_ID = '__empty__';
@@ -232,7 +234,11 @@ export function normalizeConfig(params = {}) {
   if (!Number.isFinite(minutes) || minutes < 0 || minutes > 30) throw new Error('去重间隔应为 0～30 分钟。');
   // Same-name live action and animated adaptations have independent timelines.
   const mergeable = sources.filter(source => source !== 'hongguo' && source !== 'hongguomanju');
+  const account = sources.includes('dandan') && String(params.dandanAccount || '').trim();
   return {
+    ...(sources.includes('dandan') && (account || params.dandanPassword) ? {
+      DANDAN_SESSION_ID: account && params.dandanPassword ? Array.from(sha256(encodeURIComponent(account))).slice(0, 16).join('.') : 'incomplete',
+    } : {}),
     SOURCE_ORDER: sources.join(','),
     MERGE_SOURCE_PAIRS: mergeable.length > 1 ? mergeable.join('&') : '',
     MAX_DANMU_SOURCE: String(mode === 'most'),
@@ -316,6 +322,7 @@ function run(params, operation) {
       globals.commentCache.clear();
     }
     const env = normalizeConfig(params);
+    configureDandan(env.DANDAN_SESSION_ID ? params : {});
     const config = JSON.stringify(env);
     Globals.init(env);
     globals.deployPlatform = 'forward';
@@ -376,7 +383,8 @@ export function searchDanmu(params = {}) {
       ...anime, episodeCount: globals.animes.find(a => a.animeId === anime.animeId)?.links?.length || anime.episodeCount,
       animeTitle: displaySourceNames(anime.animeTitle),
     }));
-    const response = { animes: animes.length || !title ? animes : [{ animeId: EMPTY_ANIME_ID, animeTitle: '😭 未匹配到资源' }] };
+    const reason = globals.sourceOrderArr.length === 1 && globals.sourceOrderArr[0] === 'dandan' && dandanFailure();
+    const response = { animes: animes.length || !title ? animes : [{ animeId: EMPTY_ANIME_ID, animeTitle: '😭 ' + (reason || '未匹配到资源') }] };
     const snapshot = searchSnapshot();
     if (animes.length || snapshot?.retryAt > Date.now()) {
       await putCached(key, { result: response, state: state(), snapshot }, 30 * 60 * 1000);

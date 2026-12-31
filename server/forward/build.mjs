@@ -116,10 +116,10 @@ const result = await build({
         contents += `
 const widgetDandanDetails = new Map();
 const originalDandanDetails = DandanSource.prototype.getEpisodes;
-DandanSource.prototype.getEpisodes = async function(id) {
+DandanSource.prototype.getEpisodes = async function(id, title) {
   const key = String(id);
   if (widgetDandanDetails.has(key)) return widgetDandanDetails.get(key);
-  const result = await originalDandanDetails.call(this, id);
+  const result = await originalDandanDetails.call(this, id, title);
   if (result?.episodes?.length) {
     widgetDandanDetails.set(key, result);
     if (widgetDandanDetails.size > 16) widgetDandanDetails.delete(widgetDandanDetails.keys().next().value);
@@ -275,6 +275,7 @@ for (const key of Object.keys(currentLogvar)) {
 }
 var logvarPending = Promise.resolve();
 var logvarInflight = new Map();
+var dandanSession = {};
 var reportKey = 'logvar.danmu.trace.120.recovery';
 async function readReport() {
   try { return JSON.parse(await Widget.storage.get(reportKey) || '[]'); } catch (_) { return []; }
@@ -303,13 +304,15 @@ function logvarCallback(name, params) {
     const startedAt = Date.now();
     console.log('[LogVar耗时] ' + JSON.stringify({ phase: 'callback-start', callback: name, queueMs: startedAt - queuedAt }));
     currentLogvar = createLogvarRuntime();
+    currentLogvar.attachDandanSession(dandanSession);
     try {
+      if (name === 'checkDandanLogin' || name === 'logoutDandan') return await currentLogvar[name](params);
       const trace = (params?.commentId ?? params?.animeId) !== '__empty__';
       if (trace) await tracePlayback(name, params || {}, '开始');
       const value = await currentLogvar[name](params);
       const summary = value?.animes ? '首项 '+String(value.animes[0]?.animeTitle || '').replace(/https?:[^ ]+/g,'…').slice(0,65)
         : '数量 '+(value?.count ?? value?.length ?? 0);
-      if (trace) await tracePlayback(name, {}, summary+' '+currentLogvar.recoveryNotice+' '+currentLogvar.preparedNotice+' '+(Date.now()-startedAt)+'ms');
+      if (trace) await tracePlayback(name, {}, summary+' '+currentLogvar.recoveryNotice+' '+currentLogvar.preparedNotice+' '+currentLogvar.dandanReport()+' '+(Date.now()-startedAt)+'ms');
       console.log('[LogVar耗时] ' + JSON.stringify({ phase: 'callback-return', callback: name,
         elapsedMs: Date.now() - startedAt, shape: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value,
         count: value?.count ?? value?.animes?.length ?? (Array.isArray(value) ? value.length : null) }));
@@ -331,6 +334,12 @@ function searchDanmu(params) { return logvarCallback('searchDanmu', params); }
 function getDetailById(params) { return logvarCallback('getDetailById', params); }
 function getCommentsById(params) { return logvarCallback('getCommentsById', params); }
 function clearDanmuCache(params) { return logvarCallback('clearDanmuCache', params); }
+function checkDandanLogin(params) { return logvarCallback('checkDandanLogin', params); }
+function logoutDandan(params) { return logvarCallback('logoutDandan', params); }
+async function dandanLoginReport(params) {
+  const {message} = await checkDandanLogin(params);
+  return [{id:'dandanStatus',type:'url',title:'弹弹play 登录状态',description:message}];
+}
 `;
 const compact = async source => readableForTests ? source : (await transform(source, {
   target: 'es2020', charset: 'utf8', minify: true,

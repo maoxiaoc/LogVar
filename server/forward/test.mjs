@@ -205,6 +205,7 @@ assert.ok(!metadata.globalParams.some(p => p.name === 'cacheMode'), '缓存自�
 assert.ok(metadata.modules.some(m => m.functionName === 'clearDanmuCache' && m.title === '清理弹幕缓存'));
 assert.ok(code.startsWith('var WidgetMetadata = '));
 for (const module of metadata.modules) assert.equal(typeof h.context[module.functionName], 'function');
+for (const action of metadata.globalActions) assert.equal(typeof h.context[action.functionName], 'function');
 assert.deepEqual(JSON.parse(JSON.stringify(h.context.WidgetMetadata)), metadata);
 assert.equal(metadata.id, 'logvar.danmu');
 assert.equal(metadata.title, 'LogVar');
@@ -467,6 +468,116 @@ const lifecycleResponse = async url => {
   return { status: 200, data: JSON.stringify(data) };
 };
 const lifecycleParams = { title: anime.animeTitle, enabledSources: 'tencent,dandan' };
+{
+  const params = { title: anime.animeTitle, enabledSources: 'dandan' };
+  const gateway = 'https://nipaplay.aimes-soft.com/dandanplay/api';
+  const token = 'fake-session-for-test-only';
+  const signed = { ...params, dandanAccount:'unit-test-user', dandanPassword:'test-only-password' };
+  const withLogin = respond => (url,opts,body) => url === gateway + '/v2/login'
+    ? {status:200,data:JSON.stringify({success:true,token})} : respond(url,opts,body);
+  const cdn = 'https://cdn.example.org/comments?fixture=1';
+  const absolute = path => 'https://api.danmaku.weeblify.app/ddp/v1?path=' + encodeURIComponent(path);
+  const storage = new Map();
+  const player = host(storage, withLogin(async (url, options) => {
+    if (url === cdn) return { status: 200, data: { comments: [rawComment(1, '登录弹幕')] } };
+    if (url.includes('/comment/')) return { status: 302, headers: { Location: cdn } };
+    if (url.includes('/bangumi/')) return { status: 200, data: { bangumi: null } };
+    return lifecycleResponse(absolute(url.slice(gateway.length)));
+  }), false);
+  const {animes:[work]} = await player.context.searchDanmu(signed);
+  assert.match(work.animeTitle, /from 弹弹/);
+  const [ep] = await player.context.getDetailById({...signed,animeId:work.animeId});
+  const result = await player.context.getCommentsById({...signed,commentId:ep.episodeId});
+  assert.equal(result.comments[0].m,'登录弹幕');
+  assert.equal(player.requests.length,6);
+  assert.equal(player.requests[0].method,'POST');
+  assert.equal(player.requests[0].url,gateway+'/v2/login');
+  assert.deepEqual({...player.requests[0].body},{userName:signed.dandanAccount,password:signed.dandanPassword});
+  assert.equal(player.requests[0].options.allow_redirects,false);
+  for (const {url,options} of player.requests.slice(1)) {
+    assert.equal(options.allow_redirects,false);
+    assert.ok(!url.includes(token));
+    if (url === cdn) assert.deepEqual(Object.keys(options.headers),['Accept']);
+    else {
+      assert.ok(url.startsWith(gateway + '/v2/'));
+      assert.equal(options.headers.Authorization, 'Bearer '+token);
+    }
+  }
+  for (const secret of [token,signed.dandanAccount,signed.dandanPassword]) {
+    assert.ok(!JSON.stringify([[...storage],player.warnings,player.traces,work,ep]).includes(secret));
+  }
+  const action = host(new Map(),withLogin(url=>lifecycleResponse(absolute(url.slice(gateway.length)))),false);
+  assert.match((await action.context.checkDandanLogin({})).message,/未登录/);
+  assert.match((await action.context.checkDandanLogin({dandanAccount:'only'})).message,/同时填写/);
+  assert.equal(action.requests.length,0);
+  const actionResult = await action.context.checkDandanLogin({...signed,actionId:'dandanLogin',moduleId:metadata.id});
+  assert.deepEqual(Object.keys(actionResult),['message']);
+  assert.match(actionResult.message,/已登录.*可用/);
+  assert.equal(action.requests.length,2);
+  assert.match((await action.context.dandanLoginReport(signed))[0].description,/已登录/);
+  const logout = await action.context.logoutDandan({});
+  assert.equal(logout.refresh,true);
+  assert.deepEqual({...logout.globalParams},{dandanAccount:'',dandanPassword:''});
+  assert.match((await action.context.checkDandanLogin(logout.globalParams)).message,/未登录/);
+  const denied = host(new Map(),()=>{throw Error('HTTP 401: '+signed.dandanPassword)},false);
+  assert.match((await denied.context.checkDandanLogin(signed)).message,/登录未通过/);
+  assert.ok(!JSON.stringify([denied.warnings,denied.traces,[...denied.store]]).includes(signed.dandanPassword));
+  const searchFailed = host(new Map(),withLogin(()=>({status:503})),false);
+  assert.match((await searchFailed.context.checkDandanLogin(signed)).message,/登录成功.*搜索验证失败.*503/);
+  const noRedirect = host(new Map(),()=>({status:302,headers:{Location:'https://another.example.org/'}}),false);
+  assert.match((await noRedirect.context.checkDandanLogin(signed)).message,/302/);
+  assert.equal(noRedirect.requests.length,1);
+  let logins = 0, expire = false;
+  const refresh = host(new Map(),(url,opts) => {
+    if (url.endsWith('/v2/login')) return {status:200,data:{success:true,token:token+(++logins)}};
+    if (expire && opts.headers.Authorization === 'Bearer '+token+'1') throw Error('HTTP 401: expired');
+    return lifecycleResponse(absolute(url.slice(gateway.length)));
+  },false);
+  await refresh.context.checkDandanLogin(signed);
+  expire = true;
+  assert.match((await refresh.context.searchDanmu(signed)).animes[0].animeTitle,/from 弹弹/);
+  assert.equal(logins,2);
+  assert.equal(refresh.requests.filter(r=>r.url.includes('search/anime')).length,3);
+  const anonymous = host(storage,lifecycleResponse,false);
+  await anonymous.context.searchDanmu(params);
+  assert.ok(anonymous.requests.some(r=>r.url.startsWith(absolute('/v2/search/anime?'))),'Removing token must switch route and cache');
+  const special = '甲&乙+?#%';
+  const query = host(new Map(),async()=>({status:200,data:{animes:[]}}),false);
+  await query.context.searchDanmu({...params,title:special});
+  assert.equal(query.requests[0].url,absolute('/v2/search/anime?keyword='+encodeURIComponent(special)));
+  assert.match((await query.context.playbackReport({}))[0].description,/无匹配作品/);
+  for (const [bad, reason] of [
+    [()=>{throw Error('HTTP 401: '+token)},/登录失效/],
+    [()=>{throw Error('ETIMEDOUT')},/请求超时/],
+    [()=>({status:503,data:{animes:[]}}),/请求失败 HTTP 503/],
+    [()=>({status:200,data:{success:false,animes:[]}}),/接口异常/],
+    [()=>({status:200,data:{animes:[null,{animeId:0}]}}),/作品 ID 无效/],
+  ]) {
+    const saved = new Map();
+    const offline = host(saved,withLogin(bad),false);
+    const item = (await offline.context.searchDanmu(signed)).animes[0];
+    assert.match(item.animeTitle,reason);
+    assert.ok(!JSON.stringify([[...saved],offline.warnings,offline.traces]).includes(token));
+    const retry = host(saved,withLogin(url=>lifecycleResponse(absolute(url.slice(gateway.length)))),false);
+    assert.match((await retry.context.searchDanmu(signed)).animes[0].animeTitle,/from 弹弹/);
+  }
+  const noEpisodes = host(new Map(),url=>url.includes('episodes')
+    ? {status:200,data:{animes:[{animeId:999,episodes},{...anime,episodes:[{episodeId:0}]}]}}
+    : lifecycleResponse(url),false);
+  assert.equal((await noEpisodes.context.searchDanmu(params)).animes[0].animeId,'__empty__');
+  assert.match((await noEpisodes.context.playbackReport({}))[0].description,/无有效分集/);
+  for (const [reply, reason] of [
+    [()=>({status:200,data:{comments:[]}}),/弹幕 0 条/],
+    [()=>({status:302,headers:{location:'http://cdn.example.org/unsafe'}}),/不安全/],
+    [()=>{throw Error('HTTP 302: Redirect')},/未提供 302/],
+    [()=>({status:500,data:{comments:[]}}),/HTTP 500/],
+  ]) {
+    const probe = host(new Map([[stateKey,JSON.stringify({animes:[],episodeIds:[{id:10002,url:'dandan:11',title:'【dandan】 第1集'}],episodeNum:10002})]]),withLogin(reply),false);
+    assert.equal((await probe.context.getCommentsById({...signed,commentId:10002})).count,0);
+    assert.equal(probe.requests.length,2);
+    assert.match((await probe.context.playbackReport({}))[0].description,reason);
+  }
+}
 const searching = host(lifecycleStore, lifecycleResponse, false);
 const search = await searching.context.searchDanmu(lifecycleParams);
 assert.equal(search.animes.length, 1);
@@ -519,7 +630,7 @@ assert.equal(fullResult.comments[0].m, '完整流程测试');
 // Repeated season/detail handling reuses only successful Dandan detail data;
 // empty or failed results remain retryable and a new runtime starts fresh.
 {
-  const detailResponse = url => ({status:200,data:{bangumi:{episodes: url.includes('/19847') ? episodes : [],titles:[]}}});
+  const detailResponse = url => ({status:200,data:{bangumi:{episodes: new URL(url).searchParams.get('path').endsWith('/19847') ? episodes : [],titles:[]}}});
   const probe = host(new Map(),detailResponse,false,undefined,
     'globalThis.probeDandanDetails = id => getSourceByKey("dandan").getEpisodes(id);');
   assert.equal((await probe.context.probeDandanDetails(19847)).episodes.length,1);
@@ -716,6 +827,26 @@ const fixtureStore = () => new Map([[stateKey, JSON.stringify({ animes: [], epis
   episodeIds: [{ id: 10002, url: 'dandan:one$$$tencent:two$$$imgo:three', title: '【dandan&imgo&tencent】 第1集' }],
 })]]);
 const three = { enabledSources: 'dandan,tencent,imgo', groupMinute: 0 };
+
+// Keep the bundled Dandan adapter intact while Tencent remains healthy.
+{
+  const inject = fixtureSources.replace("['dandan', 'tencent', 'imgo', 'iqiyi']", "['tencent']");
+  const saved = new Map();
+  const params = {title:anime.animeTitle, enabledSources:'dandan,tencent', sourceMode:'mergeAll'};
+  let down = true;
+  const respond = url => {
+    if (url.includes('fixture.invalid')) return ok([{}]);
+    if (down) return {status:200,data:{success:false,errorCode:503,animes:[]}};
+    return lifecycleResponse(url);
+  };
+  const first = host(saved,respond,false,undefined,inject);
+  assert.match((await first.context.searchDanmu(params)).animes[0].animeTitle,/腾讯/);
+  down = false;
+  const second = host(saved,respond,false,undefined,inject);
+  const retried = await second.context.searchDanmu(params);
+  assert.ok(retried.animes.some(a=>a.animeTitle.includes('弹弹')));
+  assert.ok(!second.requests.some(r=>r.url.includes('fixture.invalid/search/tencent')));
+}
 
 // Recover a failed search and later a failed download without refreshing the
 // healthy provider. Persist between separate player invocations.

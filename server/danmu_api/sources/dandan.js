@@ -1,7 +1,7 @@
 import BaseSource from './base.js';
 import { globals } from '../configs/globals.js';
 import { log } from "../utils/log-util.js";
-import { httpGet } from "../utils/http-util.js";
+import { dandanGet } from "../utils/dandan-transport.js";
 import { fetchNipaplayRelatedLinks, resolveNipaplayLink, applyShiftToDanmu } from '../utils/nipaplay-util.js';
 import { addAnime, removeEarliestAnime } from "../utils/cache-util.js";
 import { SegmentListResponse } from '../models/dandan-model.js';
@@ -102,7 +102,7 @@ export async function getRelatedDanmuViaNipaplay(episodeId, coveredSources) {
 // 请求弹弹play原生弹幕；失败时返回空数组，使后续 nipaplay 弹弹302关联兜底或安全网回退不受阻断。
 async function fetchDandanComments(id) {
   try {
-    const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=%2Fv2%2Fcomment%2F${id}%3Ffrom%3D0%26withRelated%3Dtrue%26chConvert%3D0`, {
+    const resp = await dandanGet(`/v2/comment/${id}?from=0&withRelated=true&chConvert=0`, {
       headers: {
         "Content-Type": "application/json",
         "User-Agent": DandanUserAgent,
@@ -160,7 +160,7 @@ export default class DandanSource extends BaseSource {
       // 第一次搜索：使用原始关键词搜索番剧列表
       const originalSearchPromise = (async () => {
         try {
-          const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/search/anime?keyword=${keyword}`, {
+          const resp = await dandanGet(`/v2/search/anime?keyword=${encodeURIComponent(keyword)}`, {
             headers: {
               "Content-Type": "application/json",
               "User-Agent": DandanUserAgent,
@@ -213,7 +213,7 @@ export default class DandanSource extends BaseSource {
           log("info", `[dandan] 使用日语原名通过 episodes 接口进行搜索: ${tmdbTitle}`);
 
           // episodes 接口对日语原名的支持更好，使用其进行 TMDB 原名搜索
-          const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/search/episodes?anime=${encodeURIComponent(tmdbTitle)}`, {
+          const resp = await dandanGet(`/v2/search/episodes?anime=${encodeURIComponent(tmdbTitle)}`, {
             headers: {
               "Content-Type": "application/json",
               "User-Agent": DandanUserAgent,
@@ -312,9 +312,9 @@ export default class DandanSource extends BaseSource {
   }
 
   // 获取番剧详情和剧集列表
-  async getEpisodes(id) {
+  async getEpisodes(id, fallbackTitle) {
     try {
-      const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/bangumi/${id}`, {
+      const resp = await dandanGet(`/v2/bangumi/${id}`, {
         headers: {
           "Content-Type": "application/json",
           "User-Agent": DandanUserAgent,
@@ -329,31 +329,32 @@ export default class DandanSource extends BaseSource {
       }
 
       // 判断 bangumi 数据是否存在
-      if (!resp.data.bangumi) {
+      if (!resp.data.bangumi && !fallbackTitle) {
         log("info", "[dandan] getDandanEposides: bangumi 数据不存在");
         return { episodes: [], titles: [], relateds: [], type: null, typeDescription: null };
       }
 
-      const bangumiData = resp.data.bangumi;
+      const bangumiData = resp.data.bangumi || {};
 
       // 提取剧集列表，确保它是数组
-      let episodes = Array.isArray(bangumiData.episodes) ? bangumiData.episodes : [];
+      const validEpisodes = list => Array.isArray(list) ? list.filter(e => /^[1-9]\d*$/.test(e?.episodeId)) : [];
+      let episodes = validEpisodes(bangumiData.episodes);
 
       // 提取标题别名列表
       // 数据源格式: [{"language":"主标题","title":"雨天遇见狸"}, ...]
       const titles = Array.isArray(bangumiData.titles) ? bangumiData.titles.map(t => t.title) : [];
 
       // 部分新番的详情分集尚未同步，但逐集搜索已可用；仅补回同一作品 ID。
-      const searchTitle = bangumiData.searchKeyword || bangumiData.animeTitle || titles[0];
+      const searchTitle = bangumiData.searchKeyword || bangumiData.animeTitle || titles[0] || fallbackTitle;
       if (episodes.length === 0 && searchTitle) {
         try {
-          const searchResp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/search/episodes?anime=${encodeURIComponent(searchTitle)}`, {
+          const searchResp = await dandanGet(`/v2/search/episodes?anime=${encodeURIComponent(searchTitle)}`, {
             headers: { 'Content-Type': 'application/json', 'User-Agent': DandanUserAgent },
             retries: 1,
           });
           const animes = Array.isArray(searchResp?.data?.animes) ? searchResp.data.animes : [];
           const matched = animes.find(anime => String(anime.animeId) === String(id));
-          if (Array.isArray(matched?.episodes)) episodes = matched.episodes;
+          episodes = validEpisodes(matched?.episodes);
           log('info', `[dandan] 详情分集为空，逐集搜索补回 ${episodes.length} 集 (animeId: ${id})`);
         } catch (error) {
           log('warn', `[dandan] 分集兜底搜索失败: ${error.message}`);
@@ -478,7 +479,7 @@ export default class DandanSource extends BaseSource {
       await Promise.all(currentBatch.map(async (anime) => {
         try {
           // 获取详情数据（包含剧集、别名和相关作品）
-          const details = await this.getEpisodes(anime.animeId);
+          const details = await this.getEpisodes(anime.animeId, anime.animeTitle);
           const eps = details.episodes; // 提取剧集列表
           const apiAliases = details.titles || []; // 提取 API 返回的别名列表
 
@@ -673,7 +674,7 @@ export default class DandanSource extends BaseSource {
       } else {
         // 默认：先取弹弹原生弹幕，为空时再借 nipaplayv1 弹弹302关联链接兜底拉取跨平台实时弹幕。
         allDanmus = await fetchDandanComments(id);
-        if (allDanmus.length === 0) {
+        if (allDanmus.length === 0 && !(globals.deployPlatform === 'forward' && globals.sourceOrderArr.length === 1)) {
           log("info", '[dandan] dandan 原生弹幕为空，触发 NipaPlay 弹弹302关联兜底');
           const related = await getRelatedDanmuViaNipaplay(id, coveredSources);
           if (related.length > 0) {
