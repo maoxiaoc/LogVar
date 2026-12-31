@@ -2,19 +2,19 @@
 
 在 Android 手机上启动本地弹幕服务，向本机或同一局域网内的播放器提供多来源弹幕。使用 Forward 或 Rex 时，可直接在播放器内导入通用模块。
 
-**[下载 Android 15.0.0-beta](https://github.com/maoxiaoc/LogVar/releases/download/v15.0.0-beta/Logvar-15.0.0-beta-arm64-v8a.apk)** · [校验文件](https://github.com/maoxiaoc/LogVar/releases/download/v15.0.0-beta/SHA256SUMS.txt) · [更新记录](CHANGELOG.md) · [所有发布](https://github.com/maoxiaoc/LogVar/releases)
+**[下载 Android 16.0.0-beta](https://github.com/maoxiaoc/LogVar/releases/download/v16.0.0-beta/Logvar-16.0.0-beta-arm64-v8a.apk)** · [校验文件](https://github.com/maoxiaoc/LogVar/releases/download/v16.0.0-beta/SHA256SUMS.txt) · [更新记录](CHANGELOG.md) · [所有发布](https://github.com/maoxiaoc/LogVar/releases)
 
 ## 选择版本
 
 | 版本 | 适用场景 | 获取方式 |
 |---|---|---|
-| **Android 原版** · 15.0.0-beta | 播放器支持自定义弹幕 API，使用手机运行 Node.js 服务 | [APK 与校验文件](https://github.com/maoxiaoc/LogVar/releases/tag/v15.0.0-beta) |
-| **Rust 版** · 15.0.0-rust-beta.1 | 测试同一功能版本的混合引擎，独立应用 ID | [测试说明与构建](https://github.com/maoxiaoc/LogVar/tree/rust-edition) |
+| **Android 原版** · 16.0.0-beta | 播放器支持自定义弹幕 API，使用手机运行 Node.js 服务 | [APK 与校验文件](https://github.com/maoxiaoc/LogVar/releases/tag/v16.0.0-beta) |
+| **Rust 版** · 15.0.0-rust-beta.1 | 测试混合引擎，独立应用 ID | [测试说明与构建](https://github.com/maoxiaoc/LogVar/tree/rust-edition) |
 | **Forward / Rex** · 1.3.1 | 支持 JavaScript 弹幕模块的播放器，无需手机提供服务 | [模块下载](https://github.com/maoxiaoc/LogVar/releases/tag/widget-v1.3.1) |
 
 ## Android 快速使用
 
-1. 在支持 64 位 ARM 应用的 Android 8.0 或更高版本设备上安装原版 APK。包名为 `app.logvar`，versionCode 为 19。
+1. 在支持 64 位 ARM 应用的 Android 8.0 或更高版本设备上安装原版 APK。包名为 `app.logvar`，versionCode 为 23。
 2. 启动服务，在首页复制完整 API 地址，粘贴到播放器的自定义弹幕设置。
 3. 本机使用 `127.0.0.1`。同一 Wi-Fi 或热点中的其他设备使用首页显示的局域网 IP 地址。
 
@@ -27,6 +27,7 @@
 腾讯视频、爱奇艺、B站、弹弹play、芒果 TV、优酷、人人视频、韩剧TV、红果短剧、红果漫剧。
 
 - **选择来源**　启用、停用、拖拽排序，按来源检测搜索、分集读取和下载。
+- **弹弹play 登录**　在「设置 → 弹弹play 账号登录」使用已有账号，通过 NipaPlay 获取作品、分集和弹幕。
 - **播放策略**　合并多源、按剧名设置首选来源，或仅保留弹幕最多的来源。可进行时间轴对齐、去重和屏蔽词过滤。
 - **失败重试**　搜索或下载遇到部分来源失败时，重试可复用成功结果并补取失败来源。
 - **日常管理**　支持前台通知、开机启动、分类缓存清理以及最近 12 条本机调用记录。

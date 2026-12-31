@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -33,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -358,6 +361,99 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
   val scope = rememberCoroutineScope { kotlinx.coroutines.CoroutineExceptionHandler { _, error -> onSnack(AppNotice(error.message ?: "操作失败，请重试", NoticeKind.ERROR)) } }; val context = LocalContext.current
   var shown by remember { mutableStateOf(false) }; var foreground by remember { mutableStateOf(store.flag("foreground", true)) }; var boot by remember { mutableStateOf(store.flag("boot", false)) }
   var history by remember { mutableStateOf<List<String>?>(null) }
+  var editingDandan by remember { mutableStateOf(false) }
+  var dandanAppId by remember { mutableStateOf("") }
+  var dandanAppSecret by remember { mutableStateOf("") }
+  var savedDandanCredentials by remember { mutableStateOf(false) }
+  var savingDandan by remember { mutableStateOf(false) }
+  fun saveDandan(appId: String, appSecret: String) {
+    scope.launch {
+      savingDandan = true
+      try {
+        val updated = withContext(Dispatchers.IO) {
+          store.saveDandanCredentials(appId, appSecret)
+          store.snapshot()
+        }
+        onSnapshot(updated)
+        dandanAppSecret = ""
+        editingDandan = false
+        onSnack(AppNotice(if (appId.isEmpty()) "官方凭证已清除" else "弹弹play 官方凭证已保存"))
+      } finally { savingDandan = false }
+    }
+  }
+  if (editingDandan) AlertDialog(
+    onDismissRequest = { if (!savingDandan) { editingDandan = false; dandanAppSecret = "" } },
+    title = { Text("弹弹play 官方直连") },
+    text = {
+      Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("填写为 Logvar 申请的弹弹play 开发者凭证。密钥只保存在应用私有目录。")
+        OutlinedTextField(
+          value = dandanAppId, onValueChange = { dandanAppId = it },
+          label = { Text("AppId") }, singleLine = true, enabled = !savingDandan,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false)
+        )
+        OutlinedTextField(
+          value = dandanAppSecret, onValueChange = { dandanAppSecret = it },
+          label = { Text("AppSecret") }, singleLine = true, enabled = !savingDandan,
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+        )
+      }
+    },
+    confirmButton = {
+      TextButton(enabled = !savingDandan && dandanAppId.isNotBlank() && dandanAppSecret.isNotBlank(),
+        onClick = { saveDandan(dandanAppId, dandanAppSecret) }) { Text("保存") }
+    },
+    dismissButton = {
+      if (savedDandanCredentials) TextButton(enabled = !savingDandan,
+        onClick = { saveDandan("", "") }) { Text("清除凭证") }
+      TextButton(enabled = !savingDandan, onClick = { editingDandan = false; dandanAppSecret = "" }) { Text("取消") }
+    })
+  var editingNipa by remember { mutableStateOf(false) }
+  var nipaAccount by remember { mutableStateOf("") }
+  var nipaPassword by remember { mutableStateOf("") }
+  var savingNipa by remember { mutableStateOf(false) }
+  var nipaSaved by remember { mutableStateOf(false) }
+  fun applyNipa(signOut: Boolean) {
+    scope.launch {
+      savingNipa = true
+      try {
+        val updated = withContext(Dispatchers.IO) {
+          if (signOut) store.clearNipaSession() else store.loginNipa(nipaAccount, nipaPassword)
+          store.snapshot()
+        }
+        onSnapshot(updated)
+        editingNipa = false
+        onSnack(AppNotice(if (signOut) "已退出弹弹play" else "已登录，可以重新检测弹弹play"))
+      } finally { nipaPassword = ""; savingNipa = false }
+    }
+  }
+  if (editingNipa) AlertDialog(
+    onDismissRequest = { if (!savingNipa) { editingNipa = false; nipaPassword = "" } },
+    title = { Text("弹弹play 账号登录") },
+    text = {
+      Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("登录请求通过 NipaPlay 的 HTTPS 网关发送。Logvar 只在本机保存登录令牌。")
+        OutlinedTextField(
+          value = nipaAccount, onValueChange = { nipaAccount = it }, label = { Text("弹弹play 用户名") },
+          singleLine = true, enabled = !savingNipa,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false)
+        )
+        OutlinedTextField(
+          value = nipaPassword, onValueChange = { nipaPassword = it }, label = { Text("密码") },
+          singleLine = true, enabled = !savingNipa, visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+        )
+      }
+    },
+    confirmButton = {
+      TextButton(enabled = !savingNipa && nipaAccount.isNotBlank() && nipaPassword.isNotEmpty(),
+        onClick = { applyNipa(false) }) { Text(if (savingNipa) "处理中…" else "登录") }
+    },
+    dismissButton = {
+      if (nipaSaved) TextButton(enabled = !savingNipa, onClick = { applyNipa(true) }) { Text("退出登录") }
+      TextButton(enabled = !savingNipa, onClick = { editingNipa = false; nipaPassword = "" }) { Text("取消") }
+    })
   fun refreshHistory() { scope.launch { history = withContext(Dispatchers.IO) { store.playbackHistory() } } }
   history?.let { entries ->
     AlertDialog(onDismissRequest = { history = null },
@@ -393,6 +489,18 @@ private val SourceMode.description get()=when(this){SourceMode.PRIORITY->"使用
     ExpressiveListItem("••••••••••••••••••••••••", "仅用于管理页面，不填入播放器。", Icons.Rounded.ContentCopy) { copy(context, s.adminToken, onSnack) }
     Spacer(Modifier.height(if(LocalCompactUi.current) 10.dp else 18.dp)); Text("服务行为", style = MaterialTheme.typography.titleLarge)
     ExpressiveListItem("最近弹幕调用记录", "查看匹配结果、来源和耗时", Icons.Rounded.History) { refreshHistory() }
+    ExpressiveListItem("弹弹play 账号登录", "通过 NipaPlay 获取作品、分集和弹幕", Icons.Rounded.Settings) {
+      nipaAccount = ""
+      nipaPassword = ""
+      nipaSaved = store.hasNipaSession()
+      editingNipa = true
+    }
+    ExpressiveListItem("弹弹play 官方直连", "配置 Logvar 的弹弹play 开发者凭证", Icons.Rounded.Settings) {
+      dandanAppId = store.dandanAppId()
+      savedDandanCredentials = dandanAppId.isNotEmpty()
+      dandanAppSecret = ""
+      editingDandan = true
+    }
     SwitchLine("保持前台运行", foreground) { foreground = it; store.setFlag("foreground", it) }
     Text("关闭后离开应用将停止服务；开启后通过常驻通知保持后台服务。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     SwitchLine("开机后自动启动", boot) { boot = it; store.setFlag("boot", it) }
@@ -457,6 +565,109 @@ private class ServiceStore(private val context: Context) {
     setEnv("MAX_DANMU_SOURCE", (mode==SourceMode.MOST).toString())
     setRunning(true)
   }
+  private val nipaSessionFile get() = File(root, "config/dandan-nipaplay.json")
+  fun hasNipaSession(): Boolean = nipaSessionFile.isFile
+  @Synchronized fun loginNipa(account: String, password: String) {
+    val userName = account.trim()
+    require(userName.length in 1..200 && password.length in 1..512) { "请输入有效的用户名和密码" }
+    val target = URL("https://nipaplay.aimes-soft.com/dandanplay/api/v2/login")
+    val connection = (target.openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).apply {
+      instanceFollowRedirects = false
+      requestMethod = "POST"
+      connectTimeout = 8000
+      readTimeout = 15000
+      doOutput = true
+      setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+      setRequestProperty("Accept", "application/json")
+    }
+    val token = try {
+      val request = org.json.JSONObject().put("userName", userName).put("password", password)
+      connection.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+      val code = connection.responseCode
+      check(code in 200..299) {
+        if (code == 401 || code == 403) "弹弹play 登录未通过，请检查账号" else "NipaPlay 登录服务返回 HTTP $code"
+      }
+      val reply = org.json.JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+      val value = reply.optString("token")
+      check(reply.optBoolean("success") && Regex("[A-Za-z0-9._~-]{1,12000}").matches(value)) {
+        "弹弹play 登录未通过，请检查账号和密码"
+      }
+      value
+    } catch (_: java.io.IOException) {
+      error("无法连接 NipaPlay 登录服务，请检查网络")
+    } finally { connection.disconnect() }
+    changeNipaSession(org.json.JSONObject().put("token", token).toString().toByteArray(Charsets.UTF_8))
+  }
+  @Synchronized fun clearNipaSession() = changeNipaSession(null)
+  private fun changeNipaSession(bytes: ByteArray?) {
+    val file = android.util.AtomicFile(nipaSessionFile)
+    val previous = if (nipaSessionFile.exists()) file.readFully() else null
+    fun writeSession(value: ByteArray?) {
+      if (value == null) {
+        file.delete()
+        check(!nipaSessionFile.exists()) { "无法清除登录会话" }
+      } else {
+        val stream = file.startWrite()
+        try {
+          stream.write(value)
+          file.finishWrite(stream)
+        } catch (error: Exception) {
+          file.failWrite(stream)
+          throw error
+        }
+      }
+    }
+    val running = ServiceLifecycle.running()
+    if (running) setRunning(false)
+    try {
+      writeSession(bytes)
+      if (running) setRunning(true)
+    } catch (error: Exception) {
+      writeSession(previous)
+      if (running) runCatching { setRunning(true) }
+      throw error
+    }
+  }
+  private val dandanCredentialsFile get() = File(root, "config/dandan-official.json")
+  private fun readDandanCredentials(): org.json.JSONObject? = runCatching {
+    org.json.JSONObject(android.util.AtomicFile(dandanCredentialsFile).readFully().toString(Charsets.UTF_8))
+  }.getOrNull()
+  fun dandanAppId(): String = readDandanCredentials()?.optString("appId").orEmpty()
+  @Synchronized fun saveDandanCredentials(appId: String, appSecret: String) {
+    val id = appId.trim()
+    val secret = appSecret.trim()
+    val clear = id.isEmpty() && secret.isEmpty()
+    require(clear || (id.length in 1..160 && secret.length in 1..512 &&
+      id.all { it in '!'..'~' } && secret.all { it in '!'..'~' })) { "请填写有效的 AppId 和 AppSecret" }
+    val file = android.util.AtomicFile(dandanCredentialsFile)
+    val previous = if (dandanCredentialsFile.exists()) file.readFully() else null
+    fun writeCredentials(bytes: ByteArray?) {
+      if (bytes == null) {
+        file.delete()
+        check(!dandanCredentialsFile.exists()) { "无法清除弹弹play 官方凭证" }
+        return
+      }
+      val stream = file.startWrite()
+      try {
+        stream.write(bytes)
+        file.finishWrite(stream)
+      } catch (error: Exception) {
+        file.failWrite(stream)
+        throw error
+      }
+    }
+    val running = ServiceLifecycle.running()
+    if (running) setRunning(false)
+    try {
+      writeCredentials(if (clear) null else org.json.JSONObject().put("appId", id)
+        .put("appSecret", secret).toString().toByteArray(Charsets.UTF_8))
+      if (running) setRunning(true)
+    } catch (error: Exception) {
+      writeCredentials(previous)
+      if (running) runCatching { setRunning(true) }
+      throw error
+    }
+  }
   @Synchronized fun regenerateToken() {
     val wasRunning = ServiceLifecycle.running()
     if (wasRunning) setRunning(false)
@@ -508,20 +719,48 @@ private class ServiceStore(private val context: Context) {
         try {
           val source = sourceByKey(key)
           val check = "checkSource=" + URLEncoder.encode(key, "UTF-8")
-          val anime = org.json.JSONObject(getRetry("/api/v2/search/anime?$check&keyword=" + URLEncoder.encode(source.keyword, "UTF-8")))
-            .getJSONArray("animes").getJSONObject(0).getString("animeId")
-          val episode = org.json.JSONObject(getRetry("/api/v2/bangumi/$anime?$check"))
-            .getJSONObject("bangumi").getJSONArray("episodes").getJSONObject(0).getString("episodeId")
-          val count = commentCount("/api/v2/comment/$episode?format=json&$check")
-          result[key] = if (count > 0) "正常 · $count 条" else "无弹幕 · 0 条"
-        } catch (e: Exception) {
-          result[key] = "失败 · ${e.message ?: "请求异常"}"
+          result[key] = detectSource(source, check)
+        } catch (_: Exception) {
+          result[key] = "失败 · 检测请求异常"
         }
       }
     } finally {
       if (!wasRunning) setRunning(false)
     }
     return result
+  }
+  private fun detectSource(source: Source, check: String): String {
+    val search = org.json.JSONObject(getRetry("/api/v2/search/anime?$check&keyword=" + URLEncoder.encode(source.keyword, "UTF-8")))
+    check(search.optBoolean("success")) { "搜索请求失败" }
+    when (search.optString("sourceCheckStatus")) {
+      "request_failed" -> return if (source.key == "dandan") "失败 · 弹弹play 搜索或分集连接失败，请检查网络或官方凭证" else "失败 · 搜索或分集请求失败，请重试"
+      "no_episodes" -> return "无分集 · 检测样本暂无可用分集"
+    }
+    val animes = search.getJSONArray("animes")
+    if (animes.length() == 0) return "未匹配 · 未搜到检测样本"
+    var detailFailed = false
+    // A valid title may follow an unavailable candidate. Bound the extra lookups.
+    for (index in 0 until minOf(animes.length(), 3)) {
+      val animeId = animes.optJSONObject(index)?.optLong("animeId", 0) ?: continue
+      if (animeId <= 0) continue
+      val episodes = try {
+        val detail = org.json.JSONObject(getRetry("/api/v2/bangumi/$animeId?$check"))
+        detail.getJSONObject("bangumi").getJSONArray("episodes")
+      } catch (_: Exception) {
+        detailFailed = true
+        continue
+      }
+      val episodeId = (0 until episodes.length()).asSequence()
+        .mapNotNull { episodes.optJSONObject(it)?.optLong("episodeId", 0) }
+        .firstOrNull { it > 0 } ?: continue
+      val count = commentCount("/api/v2/comment/$episodeId?format=json&$check")
+      return when {
+        count == null -> "失败 · 弹幕请求失败，请重试"
+        count > 0 -> "正常 · $count 条"
+        else -> "无弹幕 · 0 条"
+      }
+    }
+    return if (detailFailed) "失败 · 无法读取检测分集，请重试" else "无分集 · 检测样本暂无可用分集"
   }
   private fun env(key: String) = File(root, "config/.env").readLinesSafe()
     .firstOrNull { it.startsWith("$key=") }?.substringAfter('=')?.trim().orEmpty()
@@ -551,18 +790,23 @@ private class ServiceStore(private val context: Context) {
       connection.inputStream.bufferedReader().use { it.readText() }
     } finally { connection.disconnect() }
   }
-  private fun commentCount(path: String): Int {
+  private fun commentCount(path: String): Int? {
     val connection = connection(path)
     return try {
       check(connection.responseCode in 200..299) { "服务返回 ${connection.responseCode}" }
       android.util.JsonReader(connection.inputStream.reader()).use { reader ->
-        var count = 0
+        var count: Int? = null
+        var failed = false
         reader.beginObject()
         while (reader.hasNext()) {
-          if (reader.nextName() == "count") count = reader.nextInt() else reader.skipValue()
+          when (reader.nextName()) {
+            "count" -> count = reader.nextInt()
+            "sourceCheckStatus" -> failed = reader.nextString() == "request_failed"
+            else -> reader.skipValue()
+          }
         }
         reader.endObject()
-        count
+        if (failed) null else count
       }
     } finally { connection.disconnect() }
   }

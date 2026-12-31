@@ -158,30 +158,15 @@ export async function httpGet(url, options = {}) {
     const cleanupSignal = linkSignal(options.signal, controller);
 
     try {
-      // 兼容iOS巨魔或旧版Node：使用node-fetch替代内置fetch
-      let response;
-      if (shouldUseNodeFetch()) {
-        const fetch = fetchForPlayer;
-        response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            ...options.headers,
-          },
-          signal: controller.signal,
-          agent: nodeFetchAgent,
-          redirect: allow_redirects ? 'follow' : 'manual'
-        });
-      } else {
-        // 现代浏览器环境
-        response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            ...options.headers,
-          },
-          signal: controller.signal,
-          redirect: allow_redirects ? 'follow' : 'manual'
-        });
-      }
+      const useNode = shouldUseNodeFetch();
+      const transport = useNode ? fetchForPlayer : fetch;
+      const response = await transport(url, {
+        method: 'GET',
+        headers: { ...options.headers },
+        signal: controller.signal,
+        ...(useNode ? { agent: nodeFetchAgent } : {}),
+        redirect: allow_redirects ? 'follow' : 'manual'
+      });
 
       clearTimeout(timeoutId);
 

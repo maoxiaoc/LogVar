@@ -1,7 +1,8 @@
 import BaseSource from './base.js';
 import { globals } from '../configs/globals.js';
 import { log } from "../utils/log-util.js";
-import { httpGet } from "../utils/http-util.js";
+import { markSourceRequestFailure } from "../utils/http-util.js";
+import { dandanGet } from "../utils/dandan-transport.js";
 import { fetchNipaplayRelatedLinks, resolveNipaplayLink, applyShiftToDanmu } from '../utils/nipaplay-util.js';
 import { addAnime, removeEarliestAnime } from "../utils/cache-util.js";
 import { SegmentListResponse } from '../models/dandan-model.js';
@@ -22,7 +23,7 @@ const bilibiliSource = new BilibiliSource();
 const youkuSource = new YoukuSource();
 const bahamutSource = new BahamutSource();
 
-const DandanUserAgent = `LogVar Danmu API/${globals.version}`
+const DandanUserAgent = `LogVar Danmu API/${globals.VERSION}`
 
 // 源标识 → 平台标识映射，与核心路由一致（见 ALLOWED_PLATFORMS：bilibili1/qq/qiyi/imgo 等），
 // 使 弹弹302关联弹幕经 convertToDanmakuJson 输出正确的 [平台] 标签，而非 [dandan] 或源名。
@@ -102,14 +103,15 @@ export async function getRelatedDanmuViaNipaplay(episodeId, coveredSources) {
 // 请求弹弹play原生弹幕；失败时返回空数组，使后续 nipaplay 弹弹302关联兜底或安全网回退不受阻断。
 async function fetchDandanComments(id) {
   try {
-    const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=%2Fv2%2Fcomment%2F${id}%3Ffrom%3D0%26withRelated%3Dtrue%26chConvert%3D0`, {
+    const resp = await dandanGet(`/v2/comment/${encodeURIComponent(id)}?from=0&withRelated=true&chConvert=0`, {
       headers: {
         "Content-Type": "application/json",
         "User-Agent": DandanUserAgent,
       },
       retries: 1,
     });
-    if (resp && resp.data && resp.data.comments) return resp.data.comments;
+    if (resp?.data?.success !== false && Array.isArray(resp?.data?.comments)) return resp.data.comments;
+    markSourceRequestFailure();
     return [];
   } catch (e) {
     log("error", `[dandan] dandan base comments error: ${e.message}`);
@@ -160,7 +162,7 @@ export default class DandanSource extends BaseSource {
       // 第一次搜索：使用原始关键词搜索番剧列表
       const originalSearchPromise = (async () => {
         try {
-          const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/search/anime?keyword=${keyword}`, {
+          const resp = await dandanGet(`/v2/search/anime?keyword=${encodeURIComponent(keyword)}`, {
             headers: {
               "Content-Type": "application/json",
               "User-Agent": DandanUserAgent,
@@ -168,14 +170,14 @@ export default class DandanSource extends BaseSource {
 			retries: 1,
           });
 
-          // 判断 resp 和 resp.data 是否存在
-          if (!resp || !resp.data) {
+          if (resp?.data?.success === false || !Array.isArray(resp?.data?.animes)) {
+            markSourceRequestFailure();
             log("info", "[dandan] 原始搜索请求失败或无数据返回 (source: original)");
             return { success: false, source: 'original' };
           }
 
           // 判断 animes 是否存在且有结果
-          if (!resp.data.animes || resp.data.animes.length === 0) {
+          if (resp.data.animes.length === 0) {
             log("info", "[dandan] 原始搜索成功，但未返回任何结果 (source: original)");
             return { success: false, source: 'original' };
           }
@@ -213,7 +215,7 @@ export default class DandanSource extends BaseSource {
           log("info", `[dandan] 使用日语原名通过 episodes 接口进行搜索: ${tmdbTitle}`);
 
           // episodes 接口对日语原名的支持更好，使用其进行 TMDB 原名搜索
-          const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/search/episodes?anime=${encodeURIComponent(tmdbTitle)}`, {
+          const resp = await dandanGet(`/v2/search/episodes?anime=${encodeURIComponent(tmdbTitle)}`, {
             headers: {
               "Content-Type": "application/json",
               "User-Agent": DandanUserAgent,
@@ -314,7 +316,7 @@ export default class DandanSource extends BaseSource {
   // 获取番剧详情和剧集列表
   async getEpisodes(id) {
     try {
-      const resp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/bangumi/${id}`, {
+      const resp = await dandanGet(`/v2/bangumi/${encodeURIComponent(id)}`, {
         headers: {
           "Content-Type": "application/json",
           "User-Agent": DandanUserAgent,
@@ -323,7 +325,8 @@ export default class DandanSource extends BaseSource {
       });
 
       // 判断 resp 和 resp.data 是否存在
-      if (!resp || !resp.data) {
+      if (!resp?.data || resp.data.success === false) {
+        markSourceRequestFailure();
         log("info", "[dandan] getDandanEposides: 请求失败或无数据返回");
         return { episodes: [], titles: [], relateds: [], type: null, typeDescription: null };
       }
@@ -347,7 +350,7 @@ export default class DandanSource extends BaseSource {
       const searchTitle = bangumiData.searchKeyword || bangumiData.animeTitle || titles[0];
       if (episodes.length === 0 && searchTitle) {
         try {
-          const searchResp = await httpGet(`https://api.danmaku.weeblify.app/ddp/v1?path=/v2/search/episodes?anime=${encodeURIComponent(searchTitle)}`, {
+          const searchResp = await dandanGet(`/v2/search/episodes?anime=${encodeURIComponent(searchTitle)}`, {
             headers: { 'Content-Type': 'application/json', 'User-Agent': DandanUserAgent },
             retries: 1,
           });
@@ -652,6 +655,7 @@ export default class DandanSource extends BaseSource {
 
   // 接收 mergedSources 参数，包含所有参与合并的具体源链接信息，用于避免重复获取
   async getEpisodeDanmu(id, mergedSources = []) {
+    if (globals.sourceCheck === "dandan") return fetchDandanComments(id);
     let allDanmus = [];
     const coveredSources = new Set((mergedSources || []).map((m) => {
       const src = typeof m === 'string' ? m.split(':')[0] : m?.logicalSource;

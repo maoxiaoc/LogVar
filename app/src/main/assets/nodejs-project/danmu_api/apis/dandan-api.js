@@ -450,6 +450,7 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
   let queryTitle = danmuSearchTitle({ ...params, title: params.keyword || params.title });
   const generation = globals.searchCache.generation;
   let complete = true;
+  let sourceCheckStatus;
   const canStoreSearch = () => !globals.sourceCheck && generation === globals.searchCache.generation;
   const canCacheSearch = () => complete && canStoreSearch();
   trace({ title: queryTitle });
@@ -759,6 +760,9 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
       const result = pipelineResults[i];
       const positive = task.animes.length > 0 && task.detailStore.size > 0;
       const failed = result.status === "rejected" || (!positive && (result.value.failed || task.animes.length > 0));
+      if (globals.sourceCheck && task.key === globals.sourceCheck && !positive) {
+        sourceCheckStatus = failed ? "request_failed" : resultData[task.key]?.length ? "no_episodes" : "no_results";
+      }
       if (recover) {
         // An aggregate cache hit must not hide a missing or short-lived empty source.
         if (failed || !positive) complete = false;
@@ -973,6 +977,7 @@ async function searchAnimeBody(url, preferAnimeId = null, preferSource = null, d
       errorMessage: "",
       animes: responseAnimes,
       tmdbSeasonBoundaries,
+      ...(globals.sourceCheck && !responseAnimes.length ? { sourceCheckStatus: sourceCheckStatus || "no_results" } : {}),
     });
 
 }
@@ -2649,6 +2654,8 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
 
   log("info", "[system] [LogVar-API] 开始从本地请求弹幕...", url);
   let danmus = [];
+  const checkingSource = Boolean(globals.sourceCheck);
+  let commentCheckFailed = false;
   const durationPromise = shouldAttachDuration ? resolveMergedDuration(url) : null;
 
   // 提取单链接偏移值（@秒数 / @%百分比）
@@ -2663,7 +2670,7 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
   if (merged) {
     danmus = await fetchMergedComments(url, animeTitle, commentId);
   } else {
-    danmus = await fetchSingleComments(async scope => {
+    const loadComments = () => fetchSingleComments(async scope => {
       let danmus = [];
     const commentUrl = cleanUrl;
     const isHongguoUrl = isHongguoPlayerUrl(commentUrl);
@@ -2718,11 +2725,22 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
     }
 
     // 如果弹幕为空，则请求第三方弹幕服务器作为兜底
-    if (!scope.expired && (!danmus || danmus.length === 0) && urlPattern.test(url)) {
+    if (!checkingSource && !scope.expired && (!danmus || danmus.length === 0) && urlPattern.test(url)) {
       danmus = await sourceLogContext.run('other', () => otherSource.getComments(url, "other_server", segmentFlag));
     }
       return danmus;
-    }, { segment: segmentFlag });
+    }, { segment: segmentFlag, onTimeout: () => { commentCheckFailed = true; } });
+    if (checkingSource) {
+      try {
+        const result = await observeSourceRequests(loadComments);
+        danmus = result.value;
+        commentCheckFailed ||= result.failed;
+      } catch {
+        commentCheckFailed = true;
+      }
+    } else {
+      danmus = await loadComments();
+    }
   }
 
   // 单链接偏移值应用（合并链接已在 fetchMergedComments 中按来源分别应用，此处仅处理单链接）
@@ -2833,7 +2851,9 @@ export async function getComment(path, queryFormat, segmentFlag, clientIp, inclu
   }
 
   const responseData = buildDanmuResponse(
-    { count: danmus.length, comments: danmus },
+    { count: danmus.length, comments: danmus,
+      ...(checkingSource && !danmus.length && (commentCheckFailed || PARTIAL_COMMENT_LISTS.has(danmus))
+        ? { sourceCheckStatus: "request_failed" } : {}) },
     durationPromise ? await durationPromise : null
   );
   return formatDanmuResponse(responseData, queryFormat);

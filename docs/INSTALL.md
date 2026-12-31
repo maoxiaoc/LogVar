@@ -2,9 +2,9 @@
 
 ## 下载与校验
 
-打开 [15.0.0-beta 发布页](https://github.com/maoxiaoc/LogVar/releases/tag/v15.0.0-beta)，下载 `Logvar-15.0.0-beta-arm64-v8a.apk` 和 `SHA256SUMS.txt`。核对 APK 的 SHA256 与发布页文件中的值一致。设备需要 Android 8.0 及以上，且能运行 arm64-v8a 应用。
+打开 [16.0.0-beta 发布页](https://github.com/maoxiaoc/LogVar/releases/tag/v16.0.0-beta)，下载 `Logvar-16.0.0-beta-arm64-v8a.apk` 和 `SHA256SUMS.txt`。核对 APK 的 SHA256 与发布页文件中的值一致。设备需要 Android 8.0 及以上，且能运行 arm64-v8a 应用。
 
-使用维护者同一签名的旧版可以在 Android 允许的版本范围内覆盖升级。15 版保留原有来源设置。自行构建的签名可能不同。安装失败时先核对架构、签名及版本，不要直接卸载有重要配置的应用。
+使用维护者同一签名的旧版可以在 Android 允许的版本范围内覆盖升级。覆盖升级会保留原有来源设置。自行构建的签名可能不同。安装失败时先核对架构、签名及版本，不要直接卸载有重要配置的应用。
 
 ## 首次使用
 

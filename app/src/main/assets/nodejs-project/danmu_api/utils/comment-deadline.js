@@ -64,11 +64,11 @@ export async function collectCommentGroups(groups, count, limit, {graceMs = 1000
 }
 
 // The late operation is detached from the response and cannot mutate its result.
-export async function fetchSingleComments(operation, {segment = false, totalMs = 30000} = {}) {
+export async function fetchSingleComments(operation, {segment = false, totalMs = 30000, onTimeout} = {}) {
   const scope = { expired: false };
   if (segment || globalThis.__FORWARD_WIDGET__ === true) return operation(scope);
   let timer;
-  const timeout = new Promise(resolve => { timer = setTimeout(() => { scope.expired = true; resolve([]); }, totalMs); });
+  const timeout = new Promise(resolve => { timer = setTimeout(() => { scope.expired = true; onTimeout?.(); resolve([]); }, totalMs); });
   try { return await Promise.race([Promise.resolve().then(() => operation(scope)), timeout]); }
   finally { clearTimeout(timer); }
 }
